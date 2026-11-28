@@ -376,6 +376,9 @@ static void doTalk(Player* me, char** w, int n) {
     Npc* npc = findNpcByKey(mainGame, atoi(w[3]), NULL);
     if (npc == NULL || computeMapDataSection(npcX(npc), npcY(npc)) != sectionOfPlayer(me))
         return;
+    int editing = n > 4 && strcmp(w[4], "edit") == 0 && canManageNpc(me, npc);
+    if (!editing && (abs(npcX(npc) - *(me->absX)) > 1 || abs(npcY(npc) - *(me->absY)) > 1))
+        return;                                    /* you have to stand next to it to talk */
     char d[DIALOGUE_MAX_LEN + 1];
     if (!npc->hasDialogue || dialogue_load(npc->spawnKey, d, sizeof(d)) != 0) {
         snprintf(d, sizeof(d), "Hi, I'm %s! Nobody has given me anything to say yet.", npcName(npc));

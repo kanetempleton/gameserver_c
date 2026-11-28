@@ -12,7 +12,7 @@ The client (SDL2, compiled to WebAssembly for the browser) is in [gameclient_c](
 
 ## What the game does
 
-- **Multiplayer world.** You walk around a tile map with the arrow keys, see other players, and chat with the players in the same area.
+- **Multiplayer world.** You walk around a tile map with the arrow keys or by clicking, see other players, and chat with the players in the same area.
 - **Building is open to everyone.**
   - Any player can open the map editor and build on a **blank** chunk.
   - A chunk that's already built can only be changed by the player who built it and by admins.
@@ -59,7 +59,7 @@ this server (C)  ──  data/  (plain text files)
 | `542` / `544` | client → server | create a tile / an NPC type (name, settings, 1024-character pixel art) |
 | `543` / `545` | client → server | fetch tile / NPC art (up to 9 ids per request) |
 | `546` / `547` / `551` | client → server | place an NPC / remove it / change its dialogue |
-| `548` | client → server | talk to an NPC |
+| `548` | client → server | talk to an NPC (you must be next to it; `edit` fetches the dialogue for its owner or an admin) |
 | `549` / `550` | client → server | fetch the world map / travel to a chunk |
 | `552` | client → server | fetch the tile and NPC libraries |
 | `553` | client → server | set your look (9-character code) |
