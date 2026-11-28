@@ -5,6 +5,7 @@
 #include "../../game/world/Chunks.h"
 #include "../../game/world/TileLib.h"
 #include "../../game/world/NpcLib.h"
+#include "../../game/map/MapData.h"
 #include "../../util/text.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +18,7 @@
 #define CREATORS_KEEP_EDITING 1
 
 #define MAX_NPCS_PER_CHUNK 12
+#define EDIT_COOLDOWN 2.0
 #define CREATE_COOLDOWN 8.0      /* seconds between new tiles/NPC types */
 #define SAVE_COOLDOWN 1.0
 #define SPAWN_COOLDOWN 1.0
@@ -134,8 +136,9 @@ static void sendTileCatalog(Player* p, int onlyId) {
         TileDef* t = tileLib_at(i);
         if (onlyId >= 0 && t->id != onlyId)
             continue;
-        char entry[64];
-        int el = snprintf(entry, sizeof(entry), "%d,%d,%d,%s", t->id, t->walkable, t->custom, t->name);
+        char entry[96];
+        int el = snprintf(entry, sizeof(entry), "%d,%d,%d,%d,%d,%d,%s,%s", t->id, t->walkable, t->custom,
+                          t->slow, t->dps, t->swim, t->creator, t->name);
         if (len + el + 2 > sizeof(buf)) {
             sendf(p, TILE_CATALOG SPLIT "%s", buf);
             len = 0;
@@ -154,8 +157,8 @@ static void sendNpcCatalog(Player* p, int onlyId) {
         if (onlyId >= 0 && d->id != onlyId)
             continue;
         char entry[96];
-        int el = snprintf(entry, sizeof(entry), "%d,%d,%d,%d%d,%d,%s,%s", d->id, d->level, d->hp,
-                          d->options[0], d->options[1], d->hasArt, d->creator, d->name);
+        int el = snprintf(entry, sizeof(entry), "%d,%d,%d,%d%d,%d,%d,%d,%s,%s", d->id, d->level, d->hp,
+                          d->options[0], d->options[1], d->hasArt, d->wander, d->cross, d->creator, d->name);
         if (len + el + 2 > sizeof(buf)) {
             sendf(p, NPC_CATALOG SPLIT "%s", buf);
             len = 0;
@@ -167,6 +170,17 @@ static void sendNpcCatalog(Player* p, int onlyId) {
 }
 
 static void sendTileCatalogCb(Player* p, void* arg) { sendTileCatalog(p, *(int*)arg); }
+static void sendTileArtCb(Player* p, void* arg) {
+    char art[ART_LEN + 1];
+    if (tileLib_loadArt(*(int*)arg, art) == 0)
+        sendf(p, TILE_ART SPLIT "%d" SPLIT "%s", *(int*)arg, art);
+}
+static void sendNpcArtCb(Player* p, void* arg) {
+    char art[ART_LEN + 1];
+    if (npcLib_loadArt(*(int*)arg, art) == 0)
+        sendf(p, NPC_ART SPLIT "%d" SPLIT "%s", *(int*)arg, art);
+}
+static void sendNpcsCb(Player* p, void* arg) { (void)arg; sendNpcsInSection(p); }
 static void sendNpcCatalogCb(Player* p, void* arg) { sendNpcCatalog(p, *(int*)arg); }
 
 static void sendMapCb(Player* p, void* arg) {
@@ -222,7 +236,12 @@ static void doCreateTile(Player* me, char** w, int n) {
     if (cooldown(me, &me->lastCreateAt, CREATE_COOLDOWN, "create"))
         return;
     char err[128];
-    int id = tileLib_create(w[4], atoi(w[3]), w[5], me->playerName, err, sizeof(err));
+    TileProps props;
+    if (!tileProps_parse(w[3], &props)) {
+        result(me, 0, "tile", 0, "Those tile settings didn't come through right.");
+        return;
+    }
+    int id = tileLib_create(w[4], props, w[5], me->playerName, err, sizeof(err));
     if (id < 0) {
         me->lastCreateAt = -1000;               /* don't punish a typo */
         result(me, 0, "tile", 0, "%s", err);
@@ -249,10 +268,98 @@ static void doCreateNpc(Player* me, char** w, int n) {
         result(me, 0, "npc", 0, "%s", err);
         return;
     }
+    int wander = 0, cross = 0;
+    if (n > 8 && sscanf(w[8], "%d,%d", &wander, &cross) == 2)
+        npcLib_setMovement(id, wander, cross);
     printf("%s created NPC type %d (%s)\n", me->playerName, id, w[6]);
     forPlayersIn(0, sendNpcCatalogCb, &id);
     sendf(me, NPC_ART SPLIT "%d" SPLIT "%s", id, w[7]);
     result(me, 1, "npc", id, "'%s' added to the NPC library! Use Spawn NPC to place it.", w[6]);
+}
+
+static int mayEdit(Player* me, const char* creator) {
+    return playerIsAdmin(me->playerName) || (strcmp(creator, "-") != 0 && strcmp(creator, me->playerName) == 0);
+}
+
+/* 559: id, props, name, art or "-" */
+static void doEditTile(Player* me, char** w, int n) {
+    if (n < 7)
+        return;
+    int id = atoi(w[3]);
+    TileDef* t = tileLib_get(id);
+    if (t == NULL) {
+        result(me, 0, "tile", 0, "That tile doesn't exist any more.");
+        return;
+    }
+    if (!mayEdit(me, t->creator)) {
+        result(me, 0, "tile", 0, "Only admins (or the player who made it) can change '%s'.", t->name);
+        return;
+    }
+    if (cooldown(me, &me->lastEditAt, EDIT_COOLDOWN, "save"))
+        return;
+    TileProps props;
+    if (!tileProps_parse(w[4], &props)) {
+        result(me, 0, "tile", 0, "Those tile settings didn't come through right.");
+        return;
+    }
+    const char* art = strcmp(w[6], "-") == 0 ? NULL : w[6];
+    char err[128];
+    if (tileLib_update(id, w[5], props, art, err, sizeof(err)) != 0) {
+        me->lastEditAt = -1000;
+        result(me, 0, "tile", 0, "%s", err);
+        return;
+    }
+    printf("%s edited tile %d (%s)\n", me->playerName, id, w[5]);
+    forPlayersIn(0, sendTileCatalogCb, &id);
+    char fresh[ART_LEN + 1];
+    if (tileLib_loadArt(id, fresh) == 0)
+        forPlayersIn(0, sendTileArtCb, &id);
+    result(me, 1, "tile", id, "Tile '%s' saved!", w[5]);
+}
+
+/* 540: id, level, hp, options, name, art or "-" */
+static void doEditNpc(Player* me, char** w, int n) {
+    if (n < 9)
+        return;
+    int id = atoi(w[3]);
+    NpcDef* d = npcLib_get(id);
+    if (d == NULL) {
+        result(me, 0, "npc", 0, "That NPC doesn't exist any more.");
+        return;
+    }
+    if (!mayEdit(me, d->creator)) {
+        result(me, 0, "npc", 0, "Only admins (or the player who made it) can change '%s'.", d->name);
+        return;
+    }
+    if (cooldown(me, &me->lastEditAt, EDIT_COOLDOWN, "save"))
+        return;
+    const char* ops = w[6];
+    int talk = ops[0] == '1';
+    int attack = ops[0] && ops[1] == '1';
+    const char* art = strcmp(w[8], "-") == 0 ? NULL : w[8];
+    char err[128];
+    if (npcLib_update(id, w[7], atoi(w[4]), atoi(w[5]), talk, attack, art, err, sizeof(err)) != 0) {
+        me->lastEditAt = -1000;
+        result(me, 0, "npc", 0, "%s", err);
+        return;
+    }
+    int wander = d->wander, cross = d->cross;
+    if (n > 9 && sscanf(w[9], "%d,%d", &wander, &cross) == 2)
+        npcLib_setMovement(id, wander, cross);
+    for (int i = 0; i < *(mainGame->nextNPCId); i++) {   /* the placed ones pick up the changes */
+        Npc* placed = mainGame->npcs[i];
+        if (placed != NULL && *(placed->npcID) == id) {
+            refreshNPCFromType(placed);
+            if (d->wander == 0 && (npcX(placed) != placed->homeX || npcY(placed) != placed->homeY))
+                setNPCCoords(placed, placed->homeX, placed->homeY, npcZ(placed));   /* stopped wandering: go home */
+        }
+    }
+    printf("%s edited NPC type %d (%s)\n", me->playerName, id, w[7]);
+    forPlayersIn(0, sendNpcCatalogCb, &id);
+    if (art)
+        forPlayersIn(0, sendNpcArtCb, &id);
+    forPlayersIn(0, sendNpcsCb, NULL);        /* placed ones show the new name and level */
+    result(me, 1, "npc", id, "'%s' saved!", w[7]);
 }
 
 static int npcsInSection(int sec, int x, int y, int* atTile) {
@@ -415,6 +522,60 @@ static void doWorldMap(Player* me) {
     sendf(me, WORLD_MAP SPLIT "E" SPLIT "%d" SPLIT "%d", *(me->absX), *(me->absY));
 }
 
+/* ---------------- wandering NPCs ---------------- */
+
+static int npcOnTile(int x, int y, Npc* except) {
+    for (int i = 0; i < *(mainGame->nextNPCId); i++) {
+        Npc* o = mainGame->npcs[i];
+        if (o != NULL && o != except && npcX(o) == x && npcY(o) == y)
+            return 1;
+    }
+    return 0;
+}
+
+/* Called from the game loop. NPCs whose type has "walk N" take a step now
+ * and then, staying within N tiles of where they were placed, inside that
+ * chunk, and only on tiles no slower than their "thru" value (solid tiles
+ * never, other NPCs' tiles never). */
+void npcsTick(void) {
+    double t = now();
+    for (int i = 0; i < *(mainGame->nextNPCId); i++) {
+        Npc* n = mainGame->npcs[i];
+        if (n == NULL)
+            continue;
+        NpcDef* d = npcLib_get(*(n->npcID));
+        if (d == NULL || d->wander <= 0 || t < n->nextMoveAt)
+            continue;
+        n->nextMoveAt = t + 1.0 + (rand() % 3000) / 1000.0;   /* every 1-4 seconds */
+        static const int dirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int k = rand() % 4;
+        int x = npcX(n) + dirs[k][0], y = npcY(n) + dirs[k][1];
+        int sec = computeMapDataSection(n->homeX, n->homeY);
+        if (abs(x - n->homeX) > d->wander || abs(y - n->homeY) > d->wander || x < 0 || y < 0)
+            continue;
+        if (computeMapDataSection(x, y) != sec || npcOnTile(x, y, n))
+            continue;
+        TileDef* tile = tileLib_get(getTileAt(x, y));
+        if (tile != NULL && (!tile->walkable || tile->slow > d->cross))
+            continue;
+        setNPCCoords(n, x, y, npcZ(n));
+        forPlayersIn(sec, sendNpcCb, n);
+    }
+}
+
+/* teleports a player (travel, respawning) */
+void movePlayerTo(Player* me, int x, int y) {
+    int oldX = *(me->absX), oldY = *(me->absY);
+    int oldSec = sectionOfPlayer(me);
+    setPlayerCoords(me, x, y);
+    *(me->lastX) = oldX;
+    *(me->lastY) = oldY;
+    if (computeMapDataSection(x, y) != oldSec)
+        removePlayerFromMapSection(mainGame, me, oldSec, 0);
+    addPlayerToMapTable(mainGame, me);
+    sendPlayerCoordinatesToClient(mainGame, me);
+}
+
 static void doTravel(Player* me, char** w, int n) {
     if (n < 4)
         return;
@@ -429,15 +590,15 @@ static void doTravel(Player* me, char** w, int n) {
     }
     if (cooldown(me, &me->lastTravelAt, TRAVEL_COOLDOWN, "travel"))
         return;
-    /* Land on the walkable tile closest to the middle that can be reached
-     * from the chunk's edges, so nobody gets dropped inside a sealed room
-     * (e.g. a moat). If nothing connects to an edge, any walkable tile. */
+    /* Land on the safe tile (walkable, not water or lava) closest to the
+     * middle that can be reached from the chunk's edges, so nobody gets
+     * dropped inside a sealed room or into a lake. */
     const int* tiles = chunk_tiles(sec);
     int open[CHUNK_TILES] = {0}, queue[CHUNK_TILES], qh = 0, qt = 0;
     for (int i = 0; i < CHUNK_TILES; i++) {
         int tx = i % MAP_WIDTH, ty = i / MAP_WIDTH;
         int edge = tx == 0 || ty == 0 || tx == MAP_WIDTH - 1 || ty == MAP_HEIGHT - 1;
-        if (edge && tileLib_walkable(tiles[i])) {
+        if (edge && tileLib_safe(tiles[i])) {
             open[i] = 1;
             queue[qt++] = i;
         }
@@ -447,18 +608,19 @@ static void doTravel(Player* me, char** w, int n) {
         int nb[4] = {tx > 0 ? i - 1 : -1, tx < MAP_WIDTH - 1 ? i + 1 : -1,
                      ty > 0 ? i - MAP_WIDTH : -1, ty < MAP_HEIGHT - 1 ? i + MAP_WIDTH : -1};
         for (int k = 0; k < 4; k++) {
-            if (nb[k] >= 0 && !open[nb[k]] && tileLib_walkable(tiles[nb[k]])) {
+            if (nb[k] >= 0 && !open[nb[k]] && tileLib_safe(tiles[nb[k]])) {
                 open[nb[k]] = 1;
                 queue[qt++] = nb[k];
             }
         }
     }
     int best = -1, bestD = 1 << 30;
-    for (int pass = 0; pass < 2 && best < 0; pass++) {
+    for (int pass = 0; pass < 3 && best < 0; pass++) {
         for (int i = 0; i < CHUNK_TILES; i++) {
             int tx = i % MAP_WIDTH, ty = i / MAP_WIDTH;
             int d = (2 * tx - MAP_WIDTH) * (2 * tx - MAP_WIDTH) + (2 * ty - MAP_HEIGHT) * (2 * ty - MAP_HEIGHT);
-            int ok = pass == 0 ? open[i] : tileLib_walkable(tiles[i]);
+            /* reachable and safe, then any safe tile, then anywhere walkable */
+            int ok = pass == 0 ? open[i] : pass == 1 ? tileLib_safe(tiles[i]) : tileLib_walkable(tiles[i]);
             if (ok && d < bestD) {
                 best = i;
                 bestD = d;
@@ -469,20 +631,15 @@ static void doTravel(Player* me, char** w, int n) {
         result(me, 0, "travel", 0, "There's nowhere to stand in that chunk.");
         return;
     }
-    int oldX = *(me->absX), oldY = *(me->absY);
-    int oldSec = sectionOfPlayer(me);
-    setPlayerCoords(me, cx * MAP_WIDTH + best % MAP_WIDTH, cy * MAP_HEIGHT + best / MAP_WIDTH);
-    *(me->lastX) = oldX;
-    *(me->lastY) = oldY;
-    removePlayerFromMapSection(mainGame, me, oldSec, 0);
-    addPlayerToMapTable(mainGame, me);
-    sendPlayerCoordinatesToClient(mainGame, me);
+    movePlayerTo(me, cx * MAP_WIDTH + best % MAP_WIDTH, cy * MAP_HEIGHT + best / MAP_WIDTH);
     result(me, 1, "travel", sec, "Whoosh! You travelled to chunk %d,%d.", cx, cy);
 }
 
 int handleBuildAction(Player* me, const char* action, char** w, int n) {
     if (strcmp(action, SAVE_CHUNK) == 0 || strcmp(action, SEND_MAP_EDIT) == 0) doSaveChunk(me, w, n);
     else if (strcmp(action, CREATE_TILE) == 0) doCreateTile(me, w, n);
+    else if (strcmp(action, EDIT_TILE) == 0) doEditTile(me, w, n);
+    else if (strcmp(action, EDIT_NPC) == 0) doEditNpc(me, w, n);
     else if (strcmp(action, GET_TILE_ART) == 0) {       /* up to 9 ids per request */
         char art[ART_LEN + 1];
         for (int i = 3; i < n; i++) {

@@ -15,6 +15,8 @@ typedef struct {
     int spawnKey;          /* stable id of this placed NPC (spawn.txt, dialogue/<key>.txt) */
     char spawner[13];      /* who placed it ("-" for the original world) */
     int hasDialogue;
+    int homeX, homeY;      /* where it was placed; wanderers stay near it */
+    double nextMoveAt;
 } Npc;
 
 Npc* newNPC();
@@ -27,6 +29,7 @@ void deleteNPC(Npc* n);
     NPC data is stored in data/npc/stats.txt
 */
 int initNPCFromFile(Npc* n, int id);   /* 0 if the NPC type doesn't exist */
+void refreshNPCFromType(Npc* n);       /* after its type was edited */
 
 
 /* setNPCCoords(n,x,y,z);

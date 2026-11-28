@@ -16,12 +16,20 @@ The client (SDL2, compiled to WebAssembly for the browser) is in [gameclient_c](
 - **Building is open to everyone.**
   - Any player can open the map editor and build on a **blank** chunk.
   - A chunk that's already built can only be changed by the player who built it and by admins.
-- **Player-made tiles.** An in-game pixel art editor makes 32×32 tiles. Each tile gets a name and a choice of whether players can walk on it. It's added to a shared library that everyone can paint with.
-- **Player-made NPCs.** You draw a character, set its name, level and hitpoints, place it on the map, and write its dialogue in a guided editor. Dialogue can have pages, and the player picks between replies.
+- **Player-made tiles.** An in-game pixel art editor makes 32×32 tiles, added to a shared library that everyone can paint with.
+  - Each tile has a name and settings: walkable, slowness (0–9), damage per second, and swimming.
+  - Admins can edit any tile; players can edit their own.
+- **Player-made NPCs.** You draw a character, set its name, level and hitpoints, place it on the map, and write its dialogue in a guided editor.
+  - Dialogue can have pages, and the player picks between replies. You have to stand next to an NPC to talk to it.
+  - NPCs can wander within N tiles of where they were placed, and can be allowed to cross slow tiles such as water.
 - **World map.** A map of every chunk that's been built, drawn from the real map data. Click any chunk to travel there.
 - **Characters.** New players design how they look (body, skin, hair, shirt, legs, colours). Everyone in the chunk sees it, and it's saved with the player.
 - **Private messages** between any two players, saved on the server with unread counts, so they arrive even if you were offline.
-- **Inventory and stats.** Every player starts with $25 in a 40-slot inventory, at level 1 with 10 health and 1 power.
+- **Inventory and stats.** Every player starts with $25 in a 40-slot inventory, at level 1 with 10 health, 1 power and 10 Cardio.
+- **Health and damage.**
+  - The server checks every player's tile once a second. Damaging tiles hurt, and swimming uses up Cardio and then drowns you.
+  - Health comes back slowly when you're safe. At 0 health you respawn at the start with full health.
+  - Walking speed is limited on the server, and slow tiles are slower to walk off.
 - **Accounts.** Players can change their password in game. Passwords are stored as salted PBKDF2-SHA256 hashes, so nobody can read them.
 
 ## How it works
@@ -57,6 +65,7 @@ this server (C)  ──  data/  (plain text files)
 |------|-----------|---------|
 | `541` | client → server | save the chunk you're in (504 characters of tile codes) |
 | `542` / `544` | client → server | create a tile / an NPC type (name, settings, 1024-character pixel art) |
+| `559` / `540` | client → server | edit a tile / an NPC type (admins, or whoever made it) |
 | `543` / `545` | client → server | fetch tile / NPC art (up to 9 ids per request) |
 | `546` / `547` / `551` | client → server | place an NPC / remove it / change its dialogue |
 | `548` | client → server | talk to an NPC (you must be next to it; `edit` fetches the dialogue for its owner or an admin) |
@@ -67,7 +76,8 @@ this server (C)  ──  data/  (plain text files)
 | `555` / `556` / `557` | client → server | check a player exists / send a private message / open a conversation |
 | `558` | client → server | change password |
 | `530` / `531` / `532` | server → client | NPC here / NPC gone / NPC dialogue |
-| `533` / `534` | server → client | player here (with name and look) / player gone |
+| `533` / `534` | server → client | player here (with name, look and health) / player gone |
+| `575` / `576` | server → client | a player was hit or healed (shown to everyone in the chunk) / you died |
 | `537` | server → client | your look, and whether you've made your character yet |
 | `567`–`574` | server → client | minimap, inventory, stats, player exists, conversation list, conversation, new message, account info |
 | `560`–`566` | server → client | tile catalog, tile art, chunk status (who may edit), results, NPC catalog, NPC art, world map |
@@ -85,9 +95,9 @@ data/messages/<a>__<b>.txt    a conversation (last 200 messages)
 data/messages/inbox/<name>.txt  a player's conversations and unread counts
 data/map/<section>.txt        a chunk: 12 rows of 14 tile codes
 data/map/<section>.meta       who built it
-data/tiles/tiles.txt          tile library: id, walkable, creator, name
+data/tiles/tiles.txt          tile library: id, walkable/slowness/damage/swim, creator, name
 data/tiles/art/<id>.txt       32x32 pixel art for player-made tiles
-data/npc/npcdata.txt          NPC types
+data/npc/npcdata.txt          NPC types (level, hitpoints, options, wandering, maker, name)
 data/npc/art/<id>.txt         pixel art for player-made NPCs
 data/npc/spawn.txt            NPCs placed in the world
 data/npc/dialogue/<key>.txt   what each placed NPC says

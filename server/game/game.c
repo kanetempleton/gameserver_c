@@ -1,4 +1,6 @@
 #include "game.h"
+#include "../net/communication/PlayerHandler.h"
+#include "../net/communication/BuildHandler.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include "../net/communication/ReplyHandler.h"
@@ -285,7 +287,7 @@ void saveSpawns(Game* g) {
         if (n == NULL)
             continue;
         len += snprintf(out + len, cap - len, "%d %d %d %d %d %s\n",
-                        *(n->npcID), npcX(n), npcY(n), npcZ(n), n->spawnKey, n->spawner);
+                        *(n->npcID), n->homeX, n->homeY, npcZ(n), n->spawnKey, n->spawner);
     }
     writeFileAtomic(SPAWN_FILE, out);
     free(out);
@@ -361,6 +363,8 @@ int spawnNPC(Game* g, int id, int x, int y, int z, int key, const char* spawner)
     Npc* n = newNPC();
     initNPCFromFile(n, id);
     setNPCCoords(n, x, y, z);
+    n->homeX = x;
+    n->homeY = y;
     *(n->serverID) = sid;
     n->spawnKey = key > 0 ? key : nextSpawnKey(g);
     snprintf(n->spawner, sizeof(n->spawner), "%s", spawner && *spawner ? spawner : "-");
@@ -402,8 +406,11 @@ void * runGame(void * arg) {
                         addPlayerToMapTable(g,g->players[i]);
                     //fetchPlayersInMapSection(g,g->players[i]);
                 }
+                if (*(g->players[i]->loggedIn) && *(g->players[i]->inMap)>=0)
+                    playerTick(g->players[i]);   //lava, water, healing
             }
         }
+        npcsTick();                          //wandering NPCs
         /*for (int i=0; i<*(g->nextNPCId); i++) { //process NPCs
              if (g->npcs[i]!=NULL) {
                  int sec = computeMapDataSection(npcX(g->npcs[i]),npcY(g->npcs[i]));

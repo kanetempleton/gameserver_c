@@ -37,9 +37,11 @@
 
 //builder actions - from client (each is followed by its arguments)
 #define SAVE_CHUNK "541"          // section, 504 chars of tile codes
-#define CREATE_TILE "542"         // walkable(0/1), name, art
+#define CREATE_TILE "542"         // walk,slow,dps,swim, name, art
+#define EDIT_TILE "559"           // id, walk,slow,dps,swim, name, art or "-" (admins, or the tile's maker)
+#define EDIT_NPC "540"            // id, level, hp, options, name, art or "-", wander,cross (admins, or the NPC's maker)
 #define GET_TILE_ART "543"        // tile id (up to 9 ids)
-#define CREATE_NPC "544"          // level, hp, options("10"=talk,attack), name, art
+#define CREATE_NPC "544"          // level, hp, options("10"=talk,attack), name, art, wander,cross
 #define GET_NPC_ART "545"         // npc type id (up to 9 ids)
 #define SPAWN_NPC "546"           // type, x, y, dialogue or "-"
 #define REMOVE_NPC "547"          // spawn key
@@ -53,11 +55,11 @@
 #define NPC_HERE "530"            // key,type,x,y,lvl,ops,hasDialogue,canManage,placedBy,name
 #define NPC_GONE "531"            // key
 #define NPC_DIALOGUE "532"        // key, dialogue
-#define TILE_CATALOG "560"        // id,walk,custom,name|...
+#define TILE_CATALOG "560"        // id,walk,custom,slow,dps,swim,creator,name|...
 #define TILE_ART "561"            // id, art
 #define CHUNK_STATUS "562"        // section, canEdit, reason, isAdmin, builtBy
 #define BUILD_RESULT "563"        // ok(0/1), kind, id, message
-#define NPC_CATALOG "564"         // id,lvl,hp,ops,hasArt,creator,name|...
+#define NPC_CATALOG "564"         // id,lvl,hp,ops,hasArt,wander,cross,creator,name|...
 #define NPC_ART "565"             // id, art
 #define WORLD_MAP "566"           // B,count | C,entries | E
 
@@ -70,12 +72,14 @@
 #define CHANGE_PASSWORD "558"     // old, new
 
 //player info - to client
-#define PLAYER_HERE "533"         // id, x, y, name, look
+#define PLAYER_HERE "533"         // id, x, y, name, look, hp, maxhp
+#define PLAYER_HIT "575"          // id, damage (0 = just a health change), hp, maxhp
+#define YOU_DIED "576"
 #define PLAYER_GONE "534"         // id
 #define MY_LOOK "537"             // look, chosen(0/1)
 #define MINIMAP "567"             // center section, sec,data|...
 #define INVENTORY "568"           // slot,item,amount|...
-#define MY_STATS "569"            // level, hp, maxhp, power, maxpower
+#define MY_STATS "569"            // level, hp, maxhp, power, maxpower, cardio, maxcardio
 #define PLAYER_EXISTS "570"       // name, 0/1
 #define PM_LIST "571"             // other,unread|...
 #define PM_HISTORY "572"          // other, time~from~text|...

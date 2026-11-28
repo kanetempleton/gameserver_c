@@ -6,4 +6,7 @@
 int handlePlayerAction(Player* me, const char* action, char** words, int n);
 void sendPlayerSetup(Player* p);          /* everything a client needs after login */
 int validLook(const char* look);
+void sendStats(Player* p);
+void playerTick(Player* p);               /* once a second: lava, water and healing */
+int playerMayStep(Player* p);             /* walking speed limit */
 #endif

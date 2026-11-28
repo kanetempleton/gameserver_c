@@ -23,6 +23,8 @@ static void saveDefs(void) {
         "# hp <num>   = hitpoints\n"
         "# lvl <num>  = power level\n"
         "# op <num>   = enable a click option (0 = talk to, 1 = attack)\n"
+        "# walk <num> = wanders within <num> tiles of where it was placed (0 = stays put)\n"
+        "# thru <num> = can walk on tiles up to this slowness (0 = normal ground only)\n"
         "# by <name>  = player who made it (player-made NPCs have art/<id>.txt)\n"
         "# n <text>   = name (always last)\n"
         "#\n"
@@ -34,6 +36,10 @@ static void saveDefs(void) {
             if (d->options[o])
                 len += snprintf(out + len, cap - len, " op %d", o);
         }
+        if (d->wander)
+            len += snprintf(out + len, cap - len, " walk %d", d->wander);
+        if (d->cross)
+            len += snprintf(out + len, cap - len, " thru %d", d->cross);
         if (d->creator[0] && strcmp(d->creator, "-") != 0)
             len += snprintf(out + len, cap - len, " by %s", d->creator);
         len += snprintf(out + len, cap - len, " n %s\n", d->name);
@@ -82,6 +88,8 @@ void npcLib_init(void) {
                 break;
             if (strcmp(tok, "hp") == 0) d.hp = atoi(val);
             else if (strcmp(tok, "lvl") == 0) d.level = atoi(val);
+            else if (strcmp(tok, "walk") == 0) d.wander = atoi(val);
+            else if (strcmp(tok, "thru") == 0) d.cross = atoi(val);
             else if (strcmp(tok, "op") == 0) {
                 int o = atoi(val);
                 if (o >= 0 && o < 2) d.options[o] = 1;
@@ -111,16 +119,73 @@ NpcDef* npcLib_get(int id) {
     return NULL;
 }
 
+/* level 0 = no level shown over its head */
+static int checkStats(int level, int hp, char* err, int errLen) {
+    if (level < 0 || level > NPC_MAX_LEVEL || hp < 1 || hp > NPC_MAX_HP) {
+        snprintf(err, errLen, "Level must be 0-%d and hitpoints 1-%d.", NPC_MAX_LEVEL, NPC_MAX_HP);
+        return 0;
+    }
+    return 1;
+}
+
+int npcLib_update(int id, const char* name, int level, int hp, int talk, int attack,
+                  const char* art, char* err, int errLen) {
+    NpcDef* d = npcLib_get(id);
+    if (d == NULL) {
+        snprintf(err, errLen, "That NPC doesn't exist any more.");
+        return -1;
+    }
+    if (!validDisplayName(name, NPC_NAME_MAX)) {
+        snprintf(err, errLen, "NPC names are 1-%d letters, numbers or spaces.", NPC_NAME_MAX);
+        return -1;
+    }
+    if (!checkStats(level, hp, err, errLen))
+        return -1;
+    for (int i = 0; i < numDefs; i++) {
+        if (defs[i].id != id && strcasecmp(defs[i].name, name) == 0) {
+            snprintf(err, errLen, "There's already an NPC called '%s'.", defs[i].name);
+            return -1;
+        }
+    }
+    if (art != NULL) {
+        if (!validArt(art) || artIsBlank(art)) {
+            snprintf(err, errLen, "Draw your NPC first - the canvas is empty.");
+            return -1;
+        }
+        char path[128];
+        snprintf(path, sizeof(path), NPC_ART_DIR "/%d.txt", id);
+        if (writeFileAtomic(path, art) != 0) {
+            snprintf(err, errLen, "The server couldn't save the NPC.");
+            return -1;
+        }
+        d->hasArt = 1;
+    }
+    d->level = level;
+    d->hp = hp;
+    d->options[NPC_OPTION_TALK] = talk ? 1 : 0;
+    d->options[NPC_OPTION_ATTACK] = attack ? 1 : 0;
+    snprintf(d->name, sizeof(d->name), "%s", name);
+    saveDefs();
+    return 0;
+}
+
+void npcLib_setMovement(int id, int wander, int cross) {
+    NpcDef* d = npcLib_get(id);
+    if (d == NULL)
+        return;
+    d->wander = wander < 0 ? 0 : wander > NPC_MAX_WANDER ? NPC_MAX_WANDER : wander;
+    d->cross = cross < 0 ? 0 : cross > NPC_MAX_CROSS ? NPC_MAX_CROSS : cross;
+    saveDefs();
+}
+
 int npcLib_create(const char* name, int level, int hp, int talk, int attack,
                   const char* art, const char* creator, char* err, int errLen) {
     if (!validDisplayName(name, NPC_NAME_MAX)) {
         snprintf(err, errLen, "NPC names are 1-%d letters, numbers or spaces.", NPC_NAME_MAX);
         return -1;
     }
-    if (level < 1 || level > NPC_MAX_LEVEL || hp < 1 || hp > NPC_MAX_HP) {
-        snprintf(err, errLen, "Level must be 1-%d and hitpoints 1-%d.", NPC_MAX_LEVEL, NPC_MAX_HP);
+    if (!checkStats(level, hp, err, errLen))
         return -1;
-    }
     if (!validArt(art) || artIsBlank(art)) {
         snprintf(err, errLen, "Draw your NPC first - the canvas is empty.");
         return -1;

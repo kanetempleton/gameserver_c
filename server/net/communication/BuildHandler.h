@@ -13,5 +13,7 @@ int handleBuildAction(Player* me, const char* action, char** words, int n);
 /* Sent when a player loads a chunk: who may edit it and the NPCs in it. */
 void sendChunkStatus(Player* p);
 void sendNpcsInSection(Player* p);
+void movePlayerTo(Player* me, int x, int y);   /* teleport (travel, respawn) */
+void npcsTick(void);                           /* wandering NPCs (game loop) */
 void sendLoginNotice(Player* p);
 #endif

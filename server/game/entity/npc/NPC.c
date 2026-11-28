@@ -14,7 +14,7 @@
 */
 
 Npc* newNPC() {
-    return (Npc*)malloc(sizeof(Npc));
+    return (Npc*)calloc(1, sizeof(Npc));
 }
 void initNPC(Npc* n, int id, int x, int y,int z, int hp, char* name) {
     n->entity = newEntity();
@@ -38,6 +38,9 @@ void initNPC(Npc* n, int id, int x, int y,int z, int hp, char* name) {
     n->spawnKey = -1;
     strcpy(n->spawner, "-");
     n->hasDialogue = 0;
+    n->homeX = x;
+    n->homeY = y;
+    n->nextMoveAt = 0;
 }
 void deleteNPC(Npc* n) {
     deleteEntity(n->entity);
@@ -69,6 +72,20 @@ int initNPCFromFile(Npc* n, int id) {
     }
     setNPCPowerLevel(n, d->level);
     return 1;
+}
+
+/* after its type was edited: new name, level, hitpoints and options */
+void refreshNPCFromType(Npc* n) {
+    NpcDef* d = npcLib_get(*(n->npcID));
+    if (d == NULL)
+        return;
+    setEntityName(n->entity, d->name);
+    *(n->maxHealth) = d->hp;
+    if (*(n->curHealth) > d->hp)
+        *(n->curHealth) = d->hp;
+    for (int i = 0; i < NUM_NPC_CLICK_OPTIONS; i++)
+        *(n->options[i]) = d->options[i] ? 1 : 0;
+    setNPCPowerLevel(n, d->level);
 }
 
 /* setNPCCoords(n,x,y,z);

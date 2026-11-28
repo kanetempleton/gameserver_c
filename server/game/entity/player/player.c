@@ -10,7 +10,7 @@
 #include "../../../net/communication/SendMessage.h"
 
 Player * newPlayer() {
-    return (Player*)malloc(sizeof(Player));
+    return (Player*)calloc(1, sizeof(Player));   /* every field starts at 0 */
 }
 void initPlayer(Player * p, char* name, int fd, int id) {
     p->playerId = malloc(sizeof(int));
@@ -32,13 +32,16 @@ void initPlayer(Player * p, char* name, int fd, int id) {
     *(p->inMap) = -1;
     snprintf(p->playerName,13,"%s",name);
     p->lastCreateAt = p->lastSaveAt = p->lastSpawnAt = -1000;
-    p->lastWorldMapAt = p->lastTravelAt = p->lastMessageAt = -1000;
+    p->lastWorldMapAt = p->lastTravelAt = p->lastMessageAt = p->lastEditAt = -1000;
     snprintf(p->look, sizeof(p->look), "%s", DEFAULT_LOOK);
     p->hasLook = 0;
     p->created = 0;
     p->level = 1;
     p->hp = p->maxHp = 10;
     p->power = p->maxPower = 1;
+    p->cardio = p->maxCardio = 10;
+    p->moveClock = p->envClock = p->lastHurtAt = 0;
+    p->breathTicks = p->regenTicks = 0;
     memset(p->inv, 0, sizeof(p->inv));
     p->starterGiven = 0;
     /*for (int i=0; i<strlen(name); i++) {
@@ -68,7 +71,7 @@ void setPlayerToNew(Player * p) { //initialize fields to what they should be for
  *   <x> <y>
  *   look <code>
  *   created <unix time>
- *   stats <level> <hp> <maxhp> <power> <maxpower>
+ *   stats <level> <hp> <maxhp> <power> <maxpower> <cardio> <maxcardio>
  *   starter 1
  *   inv <slot> <item> <amount>      (one line per filled slot)
  *   EOF
@@ -87,7 +90,8 @@ void savePlayerInfo(Player * p) {
         fprintf(fp, "look %s\n", p->look);
     if (p->created)
         fprintf(fp, "created %ld\n", p->created);
-    fprintf(fp, "stats %d %d %d %d %d\n", p->level, p->hp, p->maxHp, p->power, p->maxPower);
+    fprintf(fp, "stats %d %d %d %d %d %d %d\n", p->level, p->hp, p->maxHp, p->power, p->maxPower,
+            p->cardio, p->maxCardio);
     if (p->starterGiven)
         fprintf(fp, "starter 1\n");
     for (int i = 0; i < INVENTORY_SIZE; i++) {
@@ -110,7 +114,7 @@ void loadPlayerInfo(Player * p) { //called on login
         char line[256];
         int lineNum = 0;
         while (fgets(line, sizeof(line), fp)) {
-            int a, b, c, d, e;
+            int a, b, c, d, e, f, g;
             char word[32];
             if (lineNum++ == 0 && sscanf(line, "%d %d", &a, &b) == 2) {
                 *(p->absX) = a;
@@ -122,6 +126,10 @@ void loadPlayerInfo(Player * p) { //called on login
                 p->created = a;
             } else if (sscanf(line, "stats %d %d %d %d %d", &a, &b, &c, &d, &e) == 5) {
                 p->level = a; p->hp = b; p->maxHp = c; p->power = d; p->maxPower = e;
+                if (sscanf(line, "stats %d %d %d %d %d %d %d", &a, &b, &c, &d, &e, &f, &g) == 7) {
+                    p->cardio = f;
+                    p->maxCardio = g;
+                }
             } else if (sscanf(line, "starter %d", &a) == 1) {
                 p->starterGiven = a;
             } else if (sscanf(line, "inv %d %d %d", &a, &b, &c) == 3 && a >= 0 && a < INVENTORY_SIZE) {
@@ -131,6 +139,10 @@ void loadPlayerInfo(Player * p) { //called on login
         }
         fclose(fp);
     }
+    if (p->maxHp < 1) p->maxHp = 10;
+    if (p->hp < 1 || p->hp > p->maxHp) p->hp = p->maxHp;      /* never log in dead */
+    if (p->maxCardio < 1) p->maxCardio = 10;
+    if (p->cardio < 0 || p->cardio > p->maxCardio) p->cardio = p->maxCardio;
     if (!p->starterGiven) {          /* everyone starts with $25 */
         int slot = -1;
         for (int i = 0; i < INVENTORY_SIZE && slot < 0; i++)

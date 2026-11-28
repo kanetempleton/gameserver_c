@@ -121,7 +121,7 @@ char* getReply(Server* s, int from, char* rcv) {
         int dy = abs(y - *(me->absY));
         if (x < 0 || y < 0 || x >= WORLD_MAX_COORD || y >= WORLD_MAX_COORD || dx + dy != 1)
             return "";                              /* only single steps inside the world */
-        if (tileWalkable(getTileAt(x, y))) {
+        if (tileWalkable(getTileAt(x, y)) && playerMayStep(me)) {
             int oldX = *(me->absX);
             int oldY = *(me->absY);
             *(me->lastX) = oldX;

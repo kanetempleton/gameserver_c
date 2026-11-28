@@ -119,8 +119,8 @@ void sendPlayerPresenceTo(Player* pOf, Player* pTo, int oldx, int oldy) {
     messageToClient(*(pTo->playerFd),sendinfotxt);
     free(sendinfotxt);
     char who[96];   /* name and look, for drawing them */
-    snprintf(who, sizeof(who), PLAYER_HERE SPLIT "%d" SPLIT "%d" SPLIT "%d" SPLIT "%s" SPLIT "%s",
-             *(pOf->playerId), *(pOf->absX), *(pOf->absY), pOf->playerName, pOf->look);
+    snprintf(who, sizeof(who), PLAYER_HERE SPLIT "%d" SPLIT "%d" SPLIT "%d" SPLIT "%s" SPLIT "%s" SPLIT "%d" SPLIT "%d",
+             *(pOf->playerId), *(pOf->absX), *(pOf->absY), pOf->playerName, pOf->look, pOf->hp, pOf->maxHp);
     messageToClient(*(pTo->playerFd), who);
 }
 

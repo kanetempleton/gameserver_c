@@ -22,11 +22,17 @@ typedef struct {
     double lastWorldMapAt;
     double lastTravelAt;
     double lastMessageAt;
+    double lastEditAt;
     /* character, stats and items (saved in data/player/<name>.txt) */
     char look[12];         /* appearance code, see Avatar in the client */
     int hasLook;           /* 0 until the player has made their character */
     long created;          /* account creation time (0 = before this was recorded) */
     int level, hp, maxHp, power, maxPower;
+    int cardio, maxCardio;         /* breath: used up swimming, then you drown */
+    double moveClock;              /* walking speed limit (see playerMayStep) */
+    double envClock;               /* last once-a-second check of the tile you're on */
+    double lastHurtAt;
+    int breathTicks, regenTicks;
     int inv[INVENTORY_SIZE][2];    /* item id, amount (0 = empty) */
     int starterGiven;
 } Player;
