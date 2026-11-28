@@ -7,4 +7,6 @@
 #define MAXIMUM_USERNAME_LENGTH 12
 #define MAXIMUM_PASSWORD_LENGTH 20
 int loginCheck(char* user,char*pass);
+int validUsername(const char* user);  /* 1-12 chars: letters, digits, _ */
+int validPassword(const char* pass);  /* 1-20 chars */
 #endif

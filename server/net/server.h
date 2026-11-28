@@ -1,7 +1,12 @@
 #ifndef H_SERVER
 #define H_SERVER
 #include <netinet/in.h>
+#include <sys/socket.h>
 #include "../game/game.h"
+
+#ifndef MSG_NOSIGNAL   /* macOS: SIGPIPE is ignored in main() instead */
+#define MSG_NOSIGNAL 0
+#endif
 #define PORT 10000
 #define BUFFER_SIZE 1025
 
@@ -9,7 +14,7 @@ typedef struct {
 
 } Server;
 
-Game* mainGame;
+extern Game* mainGame; /* defined in server.c */
 Server * newServer();
 void deleteServer(Server * me);
 void initServer(Server * me, int maxclients);

@@ -68,7 +68,7 @@ void initNPCFromFile(Npc* n, int id) {
                 int hpset=0;
                 int hpsetTo = 0;
                 int nameset = 0;
-                char* nameSetTo = malloc(50);
+                char* nameSetTo = calloc(256,1); //room for long names from npcdata.txt
                 int optionSet=0;
                 int optionTo[NUM_NPC_CLICK_OPTIONS];
                 int levelSet=0;
@@ -142,8 +142,11 @@ void initNPCFromFile(Npc* n, int id) {
                             //j++;
                         }
                         else if (token==NULL && nameset==2 && found) {
-                            char* newname = malloc(50);
-                            strncat(newname,nameSetTo,strlen(nameSetTo)-1);
+                            char* newname = calloc(50,1); //zeroed, so the copy below starts at the beginning
+                            int nameLen = (int)strlen(nameSetTo)-1; //drop the trailing newline
+                            if (nameLen < 0) nameLen = 0;
+                            if (nameLen > 49) nameLen = 49;
+                            memcpy(newname,nameSetTo,nameLen);
                             initNPC(n,id,0,0,0,hpsetTo,newname);
                             for (int i=0; i<NUM_NPC_CLICK_OPTIONS; i++) {
                                 if (optionTo[i])

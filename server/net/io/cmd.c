@@ -57,8 +57,15 @@ void * listenForCommands(void * arg) {
     CMD * me = (CMD*)arg;
     char buf[256];
     while (1) {
-        fgets(buf,256,stdin);
-        strtok(buf,"\n");
+        if (fgets(buf,256,stdin) == NULL) {
+            //no terminal attached (e.g. running as a systemd service): stop
+            //listening instead of spinning on end-of-file forever
+            printf("[cmd] stdin closed; console commands disabled\n");
+            return NULL;
+        }
+        buf[strcspn(buf,"\n")] = '\0';
+        if (buf[0] == '\0')
+            continue;
         printf("input: '%s'\n",buf);
         processCommand(me,buf);
         //messageToClient(me->linked,4,buf);

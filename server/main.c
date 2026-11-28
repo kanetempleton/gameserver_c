@@ -4,14 +4,18 @@
 #include "net/server.h"
 #include <pthread.h>
 #include <unistd.h>
+#include <signal.h>
+#include <sys/stat.h>
 #include "net/io/cmd.h"
-#include "main.h"
 #include "util/HashMap.h"
 
 //Server* mainServer;
 
 int main(int argc, char* argv[]) {
     pthread_t p,p2;
+    signal(SIGPIPE, SIG_IGN);            //a client vanishing mid-send must not kill the server
+    setvbuf(stdout, NULL, _IOLBF, 0);    //line-buffered logs (shows up promptly in journalctl)
+    mkdir("data/login", 0700);           //account files live here; created on first run
     Server*  mainServer = newServer();
     CMD * cmd = newCMD();
     initServer(mainServer,30);

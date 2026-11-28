@@ -1,0 +1,5 @@
+# player accounts (password hashes) are created at runtime; never commit them
+server/data/login/
+# local build output
+server/main
+server/**/*.o

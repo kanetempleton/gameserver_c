@@ -18,6 +18,10 @@ void initGame(Game* g) {
     getTileAt(241,246);
     getTileAt(241,245);
     pthread_mutex_init(&gameLock,NULL);
+    for (int i = 0; i < MAX_PLAYERS; i++)
+        g->players[i] = NULL;
+    for (int i = 0; i < MAX_NPCS; i++)
+        g->npcs[i] = NULL;
     g->numPlayers = malloc(sizeof(int));
     g->nextPlayerId = malloc(sizeof(int));
     *(g->numPlayers) = 0;
@@ -56,13 +60,16 @@ void addPlayerToGame(Game* g, Player* p) {
 }
 void removePlayer(Game* g, int plrid) {
     pthread_mutex_lock(&gameLock);
-    char* nom = g->players[plrid]->playerName;
+    if (plrid < 0 || plrid >= MAX_PLAYERS || g->players[plrid] == NULL) {
+        pthread_mutex_unlock(&gameLock);
+        return;
+    }
+    printf("removing player %s with id %d from game\n",g->players[plrid]->playerName,plrid); //before it's freed
     *(g->players[plrid]->loggedIn)=0;
     removePlayerFromMapTable(g,g->players[plrid]);
     deletePlayer(g->players[plrid]);
     g->players[plrid]=NULL;
     *(g->numPlayers)=*(g->numPlayers)-1;
-    printf("removing player %s with id %d from game\n",nom,plrid);
     printf("there are now %d players online\n",*(g->numPlayers));
     pthread_mutex_unlock(&gameLock);
 }
@@ -92,11 +99,18 @@ Player* getPlayer(Game* g, int plrid) {
     return g->players[plrid];
 }
 
-//get the next player ID and update it
+//get a free player ID (slot). IDs are reused after players leave, so the
+//players array never overflows. Returns -1 when all MAX_PLAYERS are in use.
+//nextPlayerId stays one past the highest slot ever used (loops rely on it).
 int fetchID(Game* g) {
-    int rv = *(g->nextPlayerId);
-    *(g->nextPlayerId)=*(g->nextPlayerId)+1;
-    return rv;
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        if (g->players[i] == NULL) {
+            if (i >= *(g->nextPlayerId))
+                *(g->nextPlayerId) = i + 1;
+            return i;
+        }
+    }
+    return -1;
 }
 void logoutPlayer(Game* g, Player* p) {
     //char* nom = g->players[plrid]->playerName;
@@ -241,14 +255,15 @@ void removePlayerFromMapSection(Game* g, Player* p, int oldSec, int sendCurPos) 
 
 void saveMapdata(int section, char* data) {
     //printf("saving data for player %s\n",p->playerName);
-    char * filePath = malloc(sizeof(char)*(10+strlen("data/map/.txt")+1));
-    strcpy(filePath,"data/map/");
-    char stupidbuffer[10];
-    sprintf(stupidbuffer,"%d",section);
-    strcat(filePath,stupidbuffer);
-    strcat(filePath,".txt");
+    char * filePath = malloc(64);
+    snprintf(filePath,64,"data/map/%d.txt",section);
     FILE * fp;
     fp = fopen(filePath,"w");
+    if (fp == NULL) {
+        perror("saveMapdata");
+        free(filePath);
+        return;
+    }
     //save player info
     for (int i=0; i<strlen(data); i++) {
     //    fprintf(fp,"%d",*(data+i));
@@ -328,6 +343,7 @@ void spawnNPC(Game* g, int id, int x, int y, int z) {
 void * runGame(void * arg) {
     Game* g = (Game*)arg;
     while (1) { //game loop
+        usleep(50000); //20 ticks a second; without this the loop spins a whole CPU core
         pthread_mutex_lock(&gameLock);
         for (int i=0; i<*(g->nextPlayerId); i++) { //process players.. good or bad?
             if (g->players[i]!=NULL) {

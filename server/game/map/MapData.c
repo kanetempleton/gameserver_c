@@ -6,13 +6,15 @@
 #include "../game.h"
 
 void getMapStringForChunk(int mapid, char* copyTo) {
-    char * filePath = malloc(sizeof(char)*10+sizeof(char)*strlen("data/map/.txt"));
+    char * filePath = malloc(sizeof(char)*12+sizeof(char)*strlen("data/map/.txt")+1);
     strcpy(filePath,"data/map/");
-    char mapIDBuf[10];
+    char mapIDBuf[12];
     sprintf(mapIDBuf,"%d",mapid);
     strcat(filePath,mapIDBuf);
     strcat(filePath,".txt");
-    char* fillWithMapData = malloc(MAP_WIDTH*MAP_HEIGHT*3);
+    char* fillWithMapData = malloc(MAP_WIDTH*MAP_HEIGHT*3+1);
+    memset(fillWithMapData,'0',MAP_WIDTH*MAP_HEIGHT*3); //blank tiles if the file is short
+    fillWithMapData[MAP_WIDTH*MAP_HEIGHT*3]='\0';
     if( access( filePath, F_OK ) != -1 ) { //file exists so read from it
         FILE *fp;
         char line[256];
@@ -31,7 +33,7 @@ void getMapStringForChunk(int mapid, char* copyTo) {
                 //printf("line:");
                 while( token != NULL ) {
                     //printf("TOKEN: %s\n",token);
-                    for (int k=0; k<3; k++) {
+                    for (int k=0; k<3 && j<MAP_WIDTH*MAP_HEIGHT*3; k++) { //never write past the buffer
                         *(fillWithMapData+(j++))=token[k];
                     }
                     //fillWithMapData[j]=line[j];
@@ -45,8 +47,8 @@ void getMapStringForChunk(int mapid, char* copyTo) {
                 //printf("\n");
                 i++;
             }
+            fclose(fp);
         }
-        fclose(fp);
     } else { //File does not exist - send blank map data
         printf("mapdata not found for %d\n",mapid);
         for (int i=0; i<MAP_WIDTH*MAP_HEIGHT*3; i++) {
@@ -67,14 +69,18 @@ void getMapStringForChunk(int mapid, char* copyTo) {
 }
 
 int getTileAt(int x, int y) {
+    if (x < 0 || y < 0)
+        return 11; //outside the world: treat as a wall
     int mapid = computeMapDataSection(x,y);
-    char * filePath = malloc(sizeof(char)*10+sizeof(char)*strlen("data/map/.txt"));
+    char * filePath = malloc(sizeof(char)*12+sizeof(char)*strlen("data/map/.txt")+1);
     strcpy(filePath,"data/map/");
-    char mapIDBuf[10];
+    char mapIDBuf[12];
     sprintf(mapIDBuf,"%d",mapid);
     strcat(filePath,mapIDBuf);
     strcat(filePath,".txt");
-    char* fillWithMapData = malloc(MAP_WIDTH*MAP_HEIGHT*3);
+    char* fillWithMapData = malloc(MAP_WIDTH*MAP_HEIGHT*3+1);
+    memset(fillWithMapData,'0',MAP_WIDTH*MAP_HEIGHT*3); //blank tiles if the file is short
+    fillWithMapData[MAP_WIDTH*MAP_HEIGHT*3]='\0';
     char* returnTile = malloc(4);
     if( access( filePath, F_OK ) != -1 ) { //file exists so read from it
         FILE *fp;
@@ -94,7 +100,7 @@ int getTileAt(int x, int y) {
                 //printf("line:");
                 while( token != NULL ) {
                     //printf("TOKEN: %s\n",token);
-                    for (int k=0; k<3; k++) {
+                    for (int k=0; k<3 && j<MAP_WIDTH*MAP_HEIGHT*3; k++) { //never write past the buffer
                         *(fillWithMapData+(j++))=token[k];
                     }
                     //fillWithMapData[j]=line[j];
@@ -108,8 +114,8 @@ int getTileAt(int x, int y) {
                 //printf("\n");
                 i++;
             }
+            fclose(fp);
         }
-        fclose(fp);
     } else { //File does not exist - send blank map data
         printf("mapdata not found for %d\n",mapid);
         for (int i=0; i<MAP_WIDTH*MAP_HEIGHT*3; i++) {

@@ -1,0 +1,45 @@
+# systemd service for the multiplayer C game server.
+#
+# Install (on the server, from the repo folder):
+#   sudo cp deploy/gameserver.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now gameserver
+#
+# The server only listens on 127.0.0.1:10000; players reach it through the
+# website's WebSocket relay (/game/ws). The settings below lock the process
+# down so a bug in the game can't touch the rest of the machine.
+
+[Unit]
+Description=Multiplayer C game server
+After=network.target
+
+[Service]
+User=admin
+WorkingDirectory=/home/admin/gameserver_c/server
+ExecStart=/home/admin/gameserver_c/server/main
+Environment=GAME_BIND=127.0.0.1
+Environment=GAME_PORT=10000
+# usernames allowed to use the in-game map editor (comma separated)
+Environment=GAME_ADMINS=kane
+Restart=always
+RestartSec=2
+StandardInput=null
+
+# --- sandboxing ---
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/admin/gameserver_c/server/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=200M
+CPUQuota=50%
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

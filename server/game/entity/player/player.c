@@ -18,7 +18,7 @@ void initPlayer(Player * p, char* name, int fd, int id) {
     p->absY = malloc(sizeof(int));
     p->lastX = malloc(sizeof(int));
     p->lastY = malloc(sizeof(int));
-    p->playerName = malloc(sizeof(char)*12);
+    p->playerName = malloc(sizeof(char)*13); //12 characters + terminator
     p->inMap = malloc(sizeof(int));
     p->loggedIn = malloc(sizeof(int));
     *(p->playerId) = id;
@@ -29,7 +29,7 @@ void initPlayer(Player * p, char* name, int fd, int id) {
     *(p->lastY) = -1;
     *(p->loggedIn) = 1;
     *(p->inMap) = -1;
-    strcpy(p->playerName,name);
+    snprintf(p->playerName,13,"%s",name);
     /*for (int i=0; i<strlen(name); i++) {
         *(p->playerName+i)=name[i];
     }*/
@@ -43,6 +43,8 @@ void deletePlayer(Player * p) {
     free(p->lastY);
     free(p->inMap);
     free(p->playerName);
+    free(p->loggedIn);
+    free(p); //the struct itself (callers must not use p afterwards)
 }
 
 void setPlayerToNew(Player * p) { //initialize fields to what they should be for new players
@@ -59,6 +61,11 @@ void savePlayerInfo(Player * p) {
     strcat(filePath,".txt");
     FILE * fp;
     fp = fopen(filePath,"w");
+    if (fp == NULL) {
+        perror("savePlayerInfo");
+        free(filePath);
+        return;
+    }
     //save player info
     fprintf(fp,"%d ",*(p->absX));
     fprintf(fp,"%d \n",*(p->absY));
@@ -70,7 +77,7 @@ void savePlayerInfo(Player * p) {
 }
 
 void loadPlayerInfo(Player * p) { //called on login
-    char * filePath = malloc(sizeof(char)*strlen(p->playerName)+sizeof(char)*strlen("data/player/.txt"));
+    char * filePath = malloc(sizeof(char)*(strlen(p->playerName)+strlen("data/player/.txt")+1));
     strcpy(filePath,"data/player/");
     strcat(filePath,p->playerName);
     strcat(filePath,".txt");
@@ -111,8 +118,8 @@ void loadPlayerInfo(Player * p) { //called on login
                 //printf("\n");
                 i++;
             }
+            fclose(fp);
         }
-        fclose(fp);
     }
     else { //new player
         printf("file not found make it\n");

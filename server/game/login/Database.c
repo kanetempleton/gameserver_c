@@ -1,77 +1,89 @@
 /*  Database.c
-    Handles login requests by checking if file exists for a given username
-    and determining if passwords match
+    Handles login requests by checking if a login file exists for a given
+    username and whether the password matches.
+
+    data/login/<username>.txt holds the password hash on its first line,
+    followed by "EOF". Passwords are hashed with PBKDF2-SHA256 (see
+    util/password.c). Older files that still hold a plaintext password are
+    accepted once and upgraded to a hash on that successful login.
 */
 
 #include "Database.h"
-#include <string.h>
-#include <unistd.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include "../../util/password.h"
+
+int validUsername(const char* user) {
+    size_t len = strlen(user);
+    if (len < 1 || len > MAXIMUM_USERNAME_LENGTH)
+        return 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)user[i];
+        if (!isalnum(c) && c != '_')
+            return 0;
+    }
+    return 1;
+}
+
+int validPassword(const char* pass) {
+    size_t len = strlen(pass);
+    return len >= 1 && len <= MAXIMUM_PASSWORD_LENGTH;
+}
+
+/* Writes the login file for `user` with a freshly hashed password. */
+static int writeLoginFile(const char* path, const char* pass) {
+    char hash[PASSWORD_HASH_MAX];
+    if (password_hash(pass, hash) != 0) {
+        printf("[login] could not generate a password hash\n");
+        return -1;
+    }
+    char tmpPath[128];
+    snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", path);
+    FILE* fp = fopen(tmpPath, "w");
+    if (fp == NULL) {
+        perror("[login] could not write login file");
+        return -1;
+    }
+    fprintf(fp, "%s\nEOF", hash);
+    fclose(fp);
+    return rename(tmpPath, path);   /* atomic replace */
+}
 
 int loginCheck(char* user, char* pass) {
-    char * filePath = malloc(sizeof(char)*strlen(user)+sizeof(char)*strlen("data/login/.txt"));
-    strcpy(filePath,"data/login/");
-    strcat(filePath,user);
-    strcat(filePath,".txt");
-    if( access( filePath, F_OK ) != -1 ) { //file exists so read from it
-        printf("file exists\n");
-        FILE *fp;
-        char line[256];
-        //initAccount(me,fileName,0,0); //allocate memory
-        if ((fp = fopen(filePath,"r"))!=NULL) {
-            int i=0;
-            int lineNum = 0;
-            while (fgets(line, sizeof(line), fp)) {
-                char *token;
-                //char *nm;
-                //double bl;
-                //int tp;
-                token=strtok(line," ");
-                int t=0;
-                //printf("line:");
-                while( token != NULL ) {
-                    if (t==0 && lineNum==0) { // check password
-                        char* token2=strtok(token,"\n");
-                        if (strcmp(token2,pass)==0) {
-                            printf("correct password\n");
-                            return LOGIN_SUCCESS;
-                        }
-                        else {
-                            printf("invalid password\n");
-                            return LOGIN_INVALID;
-                        }
-                    }
-                    //if (t==1) {bl=strtod(token,NULL);} //set balance
-                    //if (t==2) {tp=strtol(token,NULL,10);} //set type
-                    //printf("%s",token);
-                    token = strtok(NULL, " ");
-                    t++;
-                }
-                lineNum++;
-                //printf("\n");
-                i++;
-            }
-        }
-        fclose(fp);
-    } else { //File does not exist - create it
-        printf("file DNE\n");
-        FILE * fp;
-        fp = fopen(filePath,"a");
-        //for (int i=0; i<1; i++) {
-        fprintf(fp,"%s",pass);
-        //}
-        fprintf(fp,"\nEOF");
-        fclose(fp);
-        free(filePath);
+    if (!validUsername(user) || !validPassword(pass))
+        return LOGIN_INVALID;
+
+    char filePath[128];
+    snprintf(filePath, sizeof(filePath), "data/login/%s.txt", user);
+
+    FILE* fp = fopen(filePath, "r");
+    if (fp == NULL) {
+        /* no account yet: create one */
+        printf("[login] creating account for %s\n", user);
+        if (writeLoginFile(filePath, pass) != 0)
+            return LOGIN_INVALID;
         return LOGIN_NEW;
     }
-    free(filePath);
-    /*if (strcmp(user,"admin")==0) {
-        if (strcmp(pass,"test")==0)
-            return LOGIN_SUCCESS;
-        else
-            return LOGIN_INVALID;
-    }*/
-    return LOGIN_INVALID;
+
+    char stored[256] = {0};
+    if (fgets(stored, sizeof(stored), fp) == NULL) {
+        fclose(fp);
+        return LOGIN_INVALID;
+    }
+    fclose(fp);
+    stored[strcspn(stored, "\r\n")] = '\0';
+
+    if (password_is_hash(stored)) {
+        return password_verify(pass, stored) ? LOGIN_SUCCESS : LOGIN_INVALID;
+    }
+
+    /* legacy plaintext password: check it, then upgrade the file */
+    if (strcmp(stored, pass) != 0)
+        return LOGIN_INVALID;
+    if (writeLoginFile(filePath, pass) == 0)
+        printf("[login] upgraded %s to a hashed password\n", user);
+    return LOGIN_SUCCESS;
 }

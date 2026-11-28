@@ -17,6 +17,7 @@
 #include <pthread.h>
 
 pthread_mutex_t serverLock;
+Game* mainGame;
 
 
 
@@ -51,13 +52,14 @@ void deleteServer(Server * me) {
 }
 
 
-void messageToClient(int id, char * m) { //needs some force applied over a distance (work)
+/* Every message to a client ends with a '\0' so the client can split them
+ * apart even when several arrive in one read (TCP, and the website's
+ * WebSocket relay, both merge and split data freely). */
+void messageToClient(int id, char * m) {
     pthread_mutex_lock(&serverLock);
     sendTextTo = id;
-    //sendText = m;
-    //strcpy(sendText,m);
-    send(sendTextTo,m,strlen(m),0);
-    //send(sendTextTo,PADDED_HALT,strlen(PADDED_HALT),0);
+    if (send(id, m, strlen(m) + 1, MSG_NOSIGNAL) < 0)
+        perror("send");
     printf("sent <%s>\n",m);
     pthread_mutex_unlock(&serverLock);
 }
@@ -75,156 +77,187 @@ void messageToAll(char* m, int ds) {
 }
 
 
+/* ------------------------------------------------------------------------
+ * Network loop
+ *
+ * Clients send '\0'-terminated messages (the original client padded each one
+ * to 1024 bytes with zeros, which also works: the padding is just empty
+ * messages). Bytes are collected per client and each complete message is
+ * handed to getReply().
+ * ---------------------------------------------------------------------- */
+
+#define MAX_CLIENTS 30
+#define CLIENT_BUFFER 4096
+
+typedef struct {
+    int fd;
+    char buf[CLIENT_BUFFER];
+    int len;
+} ClientConn;
+
+static ClientConn clients[MAX_CLIENTS];
+
+static void dropClient(ClientConn* c) {
+    Player* ppp = getPlayer_fd(mainGame, c->fd);
+    if (ppp != NULL) {
+        printf("player was %s with id %d\n", ppp->playerName, *ppp->playerId);
+        removePlayer(mainGame, *ppp->playerId);
+    }
+    close(c->fd);
+    c->fd = 0;
+    c->len = 0;
+}
+
+/* Hands every complete message in c->buf to getReply. Returns -1 if the
+ * client should be disconnected. */
+static int processClientBuffer(Server* me, ClientConn* c) {
+    int start = 0;
+    for (int i = 0; i < c->len; i++) {
+        if (c->buf[i] != '\0')
+            continue;
+        char* msg = c->buf + start;
+        start = i + 1;
+        if (*msg == '\0')
+            continue;                       /* padding / empty message */
+        printf("<newmsg>%s</newmsg>\n", msg);
+        char* repl = getReply(me, c->fd, msg);
+        if (strcmp(repl, BAD_PACKET) == 0) {
+            printf("bad packet from fd %d, removing client\n", c->fd);
+            return -1;
+        }
+        if (strlen(repl) > 0)
+            send(c->fd, repl, strlen(repl) + 1, MSG_NOSIGNAL);
+    }
+    if (start > 0) {                        /* keep any partial message */
+        memmove(c->buf, c->buf + start, c->len - start);
+        c->len -= start;
+    }
+    if (c->len >= CLIENT_BUFFER - 1) {      /* a message with no end in sight */
+        printf("message too long from fd %d, removing client\n", c->fd);
+        return -1;
+    }
+    return 0;
+}
+
+static in_addr_t bindAddress(void) {
+    const char* addr = getenv("GAME_BIND");
+    if (addr == NULL || *addr == '\0')
+        addr = "127.0.0.1";                 /* only the website's relay connects */
+    in_addr_t a = inet_addr(addr);
+    if (a == INADDR_NONE) {
+        printf("GAME_BIND '%s' is not an IPv4 address; using 127.0.0.1\n", addr);
+        a = inet_addr("127.0.0.1");
+    }
+    return a;
+}
+
+static int bindPort(void) {
+    const char* p = getenv("GAME_PORT");
+    int port = p ? atoi(p) : 0;
+    return (port > 0 && port < 65536) ? port : PORT;
+}
+
 void * startServer(void * arg) {
     printf("startServer called\n");
     Server * me = (Server *)arg;
     struct sockaddr_in address;
     int opt = 1;
-    int master_socket,addrlen,new_socket,activity,valread,sd,max_sd,client_socket[30];
-    int max_clients = 30;
-    int connectedClients = 0;
-    char buffer[1025];
-    char sendbuffer[1025];
-    fd_set readfds; //set of socket descriptors
+    int master_socket;
+    socklen_t addrlen;
 
     pthread_t gameThread; //create game thread
-    int rc = pthread_create(&gameThread,NULL,&runGame,(void*)mainGame);
+    pthread_create(&gameThread,NULL,&runGame,(void*)mainGame);
 
-    int i;
-    for (i=0; i< max_clients; i++) {
-        client_socket[i]=0; //unchecked
-    }
+    memset(clients, 0, sizeof(clients));
 
-    if ((master_socket = socket(AF_INET,SOCK_STREAM,0))==0) {
+    if ((master_socket = socket(AF_INET,SOCK_STREAM,0)) < 0) {
         perror("socket failed.");
         exit(EXIT_FAILURE);
     }
-
     if (setsockopt(master_socket,SOL_SOCKET,SO_REUSEADDR,(char *)&opt,sizeof(opt))<0) {
         perror("setsockopt failed.");
         exit(EXIT_FAILURE);
     }
 
-
+    memset(&address, 0, sizeof(address));
     address.sin_family = AF_INET;
-    address.sin_addr.s_addr = INADDR_ANY;
-    address.sin_port = htons(PORT);
+    address.sin_addr.s_addr = bindAddress();
+    address.sin_port = htons(bindPort());
 
-    //bind socket
     if (bind(master_socket,(struct sockaddr*)&address,sizeof(address))<0) {
         perror("bind failed.");
         exit(EXIT_FAILURE);
     }
-
-    if (listen(master_socket,3)<0) { //max of 3 pending connections
+    if (listen(master_socket,16)<0) {
         perror("listen");
         exit(EXIT_FAILURE);
     }
-
-    addrlen = sizeof(address);
-    puts("Waiting for connections...");
+    printf("Waiting for connections on %s:%d...\n", inet_ntoa(address.sin_addr), ntohs(address.sin_port));
 
     while (1) {
-        FD_ZERO(&readfds); //clear socket set
-        FD_SET(master_socket,&readfds); //add master socket to set
-        max_sd = master_socket;
-
-        for (i=0; i<max_clients; i++) {
-            sd = client_socket[i]; //socket descriptor
-            if (sd>0)
-                FD_SET(sd,&readfds); //add valid socket descriptors to read list
-            if (sd>max_sd)
-                max_sd=sd;
-            struct timeval tv;
-            tv.tv_sec=0; //set selector delay to 0 to disable blocking
-            activity = select(max_sd+1,&readfds,NULL,NULL,&tv);
-            if ((activity<0) && (errno!=EINTR)) {
-                printf("select error\n");
+        fd_set readfds;
+        FD_ZERO(&readfds);
+        FD_SET(master_socket,&readfds);
+        int max_sd = master_socket;
+        for (int i=0; i<MAX_CLIENTS; i++) {
+            if (clients[i].fd > 0) {
+                FD_SET(clients[i].fd,&readfds);
+                if (clients[i].fd > max_sd)
+                    max_sd = clients[i].fd;
             }
-
         }
+
+        struct timeval tv;
+        tv.tv_sec = 0;
+        tv.tv_usec = 50000;                 /* wake up at least 20x a second */
+        int activity = select(max_sd+1,&readfds,NULL,NULL,&tv);
+        if (activity < 0) {
+            if (errno != EINTR)
+                perror("select");
+            continue;
+        }
+        if (activity == 0)
+            continue;
 
         if (FD_ISSET(master_socket,&readfds)) { //incoming connection
-            if ((new_socket=accept(master_socket,(struct sockaddr *)&address,(socklen_t*)&addrlen))<0) {
+            addrlen = sizeof(address);
+            int new_socket = accept(master_socket,(struct sockaddr *)&address,&addrlen);
+            if (new_socket < 0) {
                 perror("accept");
-                exit(EXIT_FAILURE);
-            }
-            printf("New connection , socket fd is %d , ip is : %s , port : %d  \n" , new_socket , inet_ntoa(address.sin_addr) , ntohs (address.sin_port));
-
-            for (i=0; i<max_clients; i++) {
-                if (client_socket[i]==0) { //position empty
-                    client_socket[i]=new_socket;
-                    printf("Adding to list of sockets as %d\n",i);
-                    break;
+            } else {
+                printf("New connection , socket fd is %d , ip is : %s , port : %d\n", new_socket, inet_ntoa(address.sin_addr), ntohs(address.sin_port));
+                int placed = 0;
+                for (int i=0; i<MAX_CLIENTS; i++) {
+                    if (clients[i].fd == 0) {
+                        clients[i].fd = new_socket;
+                        clients[i].len = 0;
+                        printf("Adding to list of sockets as %d\n",i);
+                        placed = 1;
+                        break;
+                    }
+                }
+                if (!placed) {
+                    printf("server full, refusing connection\n");
+                    close(new_socket);
                 }
             }
         }
 
-        for (int i=0; i<max_clients; i++) {
-            sd = client_socket[i];
-            if (FD_ISSET(sd,&readfds)) {
-                puts("got something");
-                if ((valread = recv(sd,buffer,sizeof(buffer),0))==0) { //disconnection
-                    getpeername(sd,(struct sockaddr*)&address, \
-                                (socklen_t*)&addrlen); //TODO: lookup peername and the slash operator
-                    printf("Host disconnected , ip %s , port %d \n" , inet_ntoa(address.sin_addr) , ntohs(address.sin_port));   //TODO: ntohs
-                    Player* ppp = getPlayer_fd(mainGame,sd);
-                    if (ppp!=NULL) {
-                        printf("player was %s with id %d\n",ppp->playerName,*ppp->playerId);
-                        removePlayer(mainGame,*ppp->playerId);
-                    }
-                    close(sd);
-                    client_socket[i]=0;
-
-                }
-                else { //received a new message
-
-                    buffer[valread] = '\0';
-                    printf("<newmsg>%s</newmsg>\n",buffer);
-
-                    char* repl = getReply(me,sd,buffer); //send a reply
-                    if (strcmp(repl,"BAD")==0) {
-                        printf("removing client\n");
-                        close(sd);
-                        client_socket[i]=0;
-                    }
-                    if (strlen(repl)>0) {
-                        printf("sending to %d\n",sd);
-                        send(sd,repl,strlen(repl),0);
-                    }
-                    //replyToSender()
-                }
+        for (int i=0; i<MAX_CLIENTS; i++) {
+            ClientConn* c = &clients[i];
+            if (c->fd <= 0 || !FD_ISSET(c->fd,&readfds))
+                continue;
+            int room = CLIENT_BUFFER - 1 - c->len;
+            int valread = recv(c->fd, c->buf + c->len, room, 0);
+            if (valread <= 0) {             //disconnection (or error)
+                printf("Host disconnected , fd %d\n", c->fd);
+                dropClient(c);
+                continue;
             }
+            c->len += valread;
+            if (processClientBuffer(me, c) != 0)
+                dropClient(c);
         }
-        /*if (broadcastTextFlag==1) {
-            printf("broadcasting; dontsend to %d\n",dontBroadcastTo);
-            for (int i=0; i<*(mainGame->nextPlayerId); i++) {
-                strcpy(sendbuffer,broadcastText);
-                printf("getting the fd \n");
-                Player* p = getPlayer(mainGame,i);
-                if (p==NULL)
-                    continue;
-                int fd = *(p->playerFd);
-                printf("doing a check\n");
-                if (fd!=dontBroadcastTo || dontBroadcastTo==-1) {
-                    printf("going to %d \n",fd);
-                    send(fd,sendbuffer,strlen(sendbuffer),0);
-                }
-                printf("bout2memset \n");
-                memset(sendbuffer,0,sizeof(sendbuffer));
-            }
-            printf("done resetting flags \n");
-            broadcastTextFlag=0;
-            dontBroadcastTo = -1;
-        }*/
-        /*if (sendTextTo>=0) { //general text sending using global fields
-            strcpy(sendbuffer,sendText);
-            send(sendTextTo,sendbuffer,strlen(sendbuffer),0);
-            memset(sendbuffer,0,sizeof(sendbuffer));
-            sendTextTo=-1;
-        }*/
-
-
     }
     return NULL;
 }

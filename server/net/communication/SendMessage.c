@@ -7,14 +7,20 @@
 
 void registerPlayerWithID(Player * p, Server* s, int fd) {
 
-    *(p->playerId) = fetchID(mainGame);
+    int id = fetchID(mainGame);
+    if (id < 0) { //server full (checked before login, so this shouldn't happen)
+        messageToClient(fd, INVALID_LOGIN);
+        deletePlayer(p);
+        return;
+    }
+    *(p->playerId) = id;
     *(p->playerFd) = fd;
     addPlayerToGame(mainGame,p);
-    char* sendText = malloc(strlen(SEND_PLAYER_ID)+strlen(SPLIT)+6);
+    char* sendText = malloc(strlen(SEND_PLAYER_ID)+strlen(SPLIT)+12);
     strcpy(sendText,SEND_PLAYER_ID);
     strcat(sendText,SPLIT);
-    char idbuf[5];
-    sprintf(idbuf,"%d",*(p->playerId));
+    char idbuf[12];
+    snprintf(idbuf,sizeof(idbuf),"%d",*(p->playerId));
     strcat(sendText,idbuf);
     messageToClient(fd,sendText);
     free(sendText);
