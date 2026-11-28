@@ -61,6 +61,27 @@
 #define NPC_ART "565"             // id, art
 #define WORLD_MAP "566"           // B,count | C,entries | E
 
+//player actions - from client
+#define SET_LOOK "553"            // appearance code
+#define GET_MINIMAP "554"
+#define CHECK_PLAYER "555"        // name
+#define SEND_PM "556"             // to, text
+#define OPEN_CONVO "557"          // other player
+#define CHANGE_PASSWORD "558"     // old, new
+
+//player info - to client
+#define PLAYER_HERE "533"         // id, x, y, name, look
+#define PLAYER_GONE "534"         // id
+#define MY_LOOK "537"             // look, chosen(0/1)
+#define MINIMAP "567"             // center section, sec,data|...
+#define INVENTORY "568"           // slot,item,amount|...
+#define MY_STATS "569"            // level, hp, maxhp, power, maxpower
+#define PLAYER_EXISTS "570"       // name, 0/1
+#define PM_LIST "571"             // other,unread|...
+#define PM_HISTORY "572"          // other, time~from~text|...
+#define PM_NEW "573"              // from, to, time, text
+#define ACCOUNT_INFO "574"        // name, created
+
 //actions - unsorted
 #define SUCCESS_LOGIN "successlogin"
 #define NEWPROFILE_LOGIN "createnewprofile"

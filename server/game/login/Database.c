@@ -87,3 +87,34 @@ int loginCheck(char* user, char* pass) {
         printf("[login] upgraded %s to a hashed password\n", user);
     return LOGIN_SUCCESS;
 }
+
+int accountExists(const char* user) {
+    if (!validUsername(user))
+        return 0;
+    char filePath[128];
+    snprintf(filePath, sizeof(filePath), "data/login/%s.txt", user);
+    return access(filePath, F_OK) == 0;
+}
+
+/* New passwords must be typeable on the login screen: lowercase letters
+ * and digits only. */
+static int typeablePassword(const char* pass) {
+    if (!validPassword(pass))
+        return 0;
+    for (const char* c = pass; *c; c++) {
+        if (!(islower((unsigned char)*c) || isdigit((unsigned char)*c)))
+            return 0;
+    }
+    return 1;
+}
+
+int changePassword(const char* user, const char* oldPass, const char* newPass) {
+    if (!typeablePassword(newPass))
+        return -2;
+    int r = loginCheck((char*)user, (char*)oldPass);
+    if (r != LOGIN_SUCCESS)
+        return -1;
+    char filePath[128];
+    snprintf(filePath, sizeof(filePath), "data/login/%s.txt", user);
+    return writeLoginFile(filePath, newPass) == 0 ? 0 : -1;
+}

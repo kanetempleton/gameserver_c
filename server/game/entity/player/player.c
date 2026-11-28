@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
 #include "../../game.h"
 #include "../../../net/server.h"
 #include "../../../net/communication/Codes.h"
@@ -31,7 +32,15 @@ void initPlayer(Player * p, char* name, int fd, int id) {
     *(p->inMap) = -1;
     snprintf(p->playerName,13,"%s",name);
     p->lastCreateAt = p->lastSaveAt = p->lastSpawnAt = -1000;
-    p->lastWorldMapAt = p->lastTravelAt = -1000;
+    p->lastWorldMapAt = p->lastTravelAt = p->lastMessageAt = -1000;
+    snprintf(p->look, sizeof(p->look), "%s", DEFAULT_LOOK);
+    p->hasLook = 0;
+    p->created = 0;
+    p->level = 1;
+    p->hp = p->maxHp = 10;
+    p->power = p->maxPower = 1;
+    memset(p->inv, 0, sizeof(p->inv));
+    p->starterGiven = 0;
     /*for (int i=0; i<strlen(name); i++) {
         *(p->playerName+i)=name[i];
     }*/
@@ -52,83 +61,91 @@ void deletePlayer(Player * p) {
 void setPlayerToNew(Player * p) { //initialize fields to what they should be for new players
     *(p->absX)=START_X;
     *(p->absY)=START_Y;
+    p->created = (long)time(NULL);
 }
 
-
+/* data/player/<name>.txt
+ *   <x> <y>
+ *   look <code>
+ *   created <unix time>
+ *   stats <level> <hp> <maxhp> <power> <maxpower>
+ *   starter 1
+ *   inv <slot> <item> <amount>      (one line per filled slot)
+ *   EOF
+ * Older files only have the first line; the rest get defaults. */
 void savePlayerInfo(Player * p) {
-    //printf("saving data for player %s\n",p->playerName);
-    char * filePath = malloc(sizeof(char)*(strlen(p->playerName)+strlen("data/player/.txt")+1));
-    strcpy(filePath,"data/player/");
-    strcat(filePath,p->playerName);
-    strcat(filePath,".txt");
-    FILE * fp;
-    fp = fopen(filePath,"w");
+    char path[64], tmp[72];
+    snprintf(path, sizeof(path), "data/player/%s.txt", p->playerName);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE * fp = fopen(tmp, "w");
     if (fp == NULL) {
         perror("savePlayerInfo");
-        free(filePath);
         return;
     }
-    //save player info
-    fprintf(fp,"%d ",*(p->absX));
-    fprintf(fp,"%d \n",*(p->absY));
-    //end save player info
-    fprintf(fp,"EOF");
+    fprintf(fp, "%d %d \n", *(p->absX), *(p->absY));
+    if (p->hasLook)
+        fprintf(fp, "look %s\n", p->look);
+    if (p->created)
+        fprintf(fp, "created %ld\n", p->created);
+    fprintf(fp, "stats %d %d %d %d %d\n", p->level, p->hp, p->maxHp, p->power, p->maxPower);
+    if (p->starterGiven)
+        fprintf(fp, "starter 1\n");
+    for (int i = 0; i < INVENTORY_SIZE; i++) {
+        if (p->inv[i][0] > 0 && p->inv[i][1] > 0)
+            fprintf(fp, "inv %d %d %d\n", i, p->inv[i][0], p->inv[i][1]);
+    }
+    fprintf(fp, "EOF");
     fclose(fp);
-    free(filePath);
-    //sendPlayerDataToClient(p);
+    rename(tmp, path);
 }
 
 void loadPlayerInfo(Player * p) { //called on login
-    char * filePath = malloc(sizeof(char)*(strlen(p->playerName)+strlen("data/player/.txt")+1));
-    strcpy(filePath,"data/player/");
-    strcat(filePath,p->playerName);
-    strcat(filePath,".txt");
-    if( access( filePath, F_OK ) != -1 ) { //file exists so read from it
-        printf("retrieving data for %s\n",p->playerName);
-        FILE *fp;
-        char line[256];
-        //initAccount(me,fileName,0,0); //allocate memory
-        if ((fp = fopen(filePath,"r"))!=NULL) {
-            int i=0;
-            int lineNum = 0;
-            while (fgets(line, sizeof(line), fp)) {
-                char *token;
-                //char *nm;
-                //double bl;
-                //int tp;
-                token=strtok(line," ");
-                int t=0;
-                //printf("line:");
-                int x=-1;
-                int y=-1;
-                while( token != NULL ) {
-                    if (t==0 && lineNum==0) { // load x coordinate
-                        x=strtol(token,NULL,10);
-                    }
-                    if (t==1 && lineNum==0) { //load y coordinate
-                        y=strtol(token,NULL,10);
-                        *(p->absX)=x;
-                        *(p->absY)=y;
-                    }
-                    //if (t==1) {bl=strtod(token,NULL);} //set balance
-                    //if (t==2) {tp=strtol(token,NULL,10);} //set type
-                    //printf("%s",token);
-                    token = strtok(NULL, " ");
-                    t++;
-                }
-                lineNum++;
-                //printf("\n");
-                i++;
-            }
-            fclose(fp);
-        }
-    }
-    else { //new player
+    char path[64];
+    snprintf(path, sizeof(path), "data/player/%s.txt", p->playerName);
+    FILE *fp = fopen(path, "r");
+    if (fp == NULL) { //new player
         printf("file not found make it\n");
         setPlayerToNew(p);
-        savePlayerInfo(p);
+    } else {
+        char line[256];
+        int lineNum = 0;
+        while (fgets(line, sizeof(line), fp)) {
+            int a, b, c, d, e;
+            char word[32];
+            if (lineNum++ == 0 && sscanf(line, "%d %d", &a, &b) == 2) {
+                *(p->absX) = a;
+                *(p->absY) = b;
+            } else if (sscanf(line, "look %11s", word) == 1) {
+                snprintf(p->look, sizeof(p->look), "%.11s", word);
+                p->hasLook = 1;
+            } else if (sscanf(line, "created %d", &a) == 1) {
+                p->created = a;
+            } else if (sscanf(line, "stats %d %d %d %d %d", &a, &b, &c, &d, &e) == 5) {
+                p->level = a; p->hp = b; p->maxHp = c; p->power = d; p->maxPower = e;
+            } else if (sscanf(line, "starter %d", &a) == 1) {
+                p->starterGiven = a;
+            } else if (sscanf(line, "inv %d %d %d", &a, &b, &c) == 3 && a >= 0 && a < INVENTORY_SIZE) {
+                p->inv[a][0] = b;
+                p->inv[a][1] = c;
+            }
+        }
+        fclose(fp);
     }
-    free(filePath);
+    if (!p->starterGiven) {          /* everyone starts with $25 */
+        int slot = -1;
+        for (int i = 0; i < INVENTORY_SIZE && slot < 0; i++)
+            if (p->inv[i][0] == ITEM_DOLLAR) slot = i;
+        for (int i = 0; i < INVENTORY_SIZE && slot < 0; i++)
+            if (p->inv[i][0] <= 0 || p->inv[i][1] <= 0) slot = i;
+        if (slot >= 0) {
+            if (p->inv[slot][0] != ITEM_DOLLAR)
+                p->inv[slot][1] = 0;
+            p->inv[slot][0] = ITEM_DOLLAR;
+            p->inv[slot][1] += 25;
+        }
+        p->starterGiven = 1;
+    }
+    savePlayerInfo(p);
 }
 
 void setPlayerCoords(Player * p, int x, int y) {

@@ -118,6 +118,10 @@ void sendPlayerPresenceTo(Player* pOf, Player* pTo, int oldx, int oldy) {
     //messageToAll(sendinfotxt,*(p->playerFd));
     messageToClient(*(pTo->playerFd),sendinfotxt);
     free(sendinfotxt);
+    char who[96];   /* name and look, for drawing them */
+    snprintf(who, sizeof(who), PLAYER_HERE SPLIT "%d" SPLIT "%d" SPLIT "%d" SPLIT "%s" SPLIT "%s",
+             *(pOf->playerId), *(pOf->absX), *(pOf->absY), pOf->playerName, pOf->look);
+    messageToClient(*(pTo->playerFd), who);
 }
 
 void sendMapToPlayer(Game* g, Player* p, int mapNum, char* data) {
@@ -156,6 +160,9 @@ void sendPlayerExitTo(Player* pTo, int idOf, int fromX, int fromY) {
     //messageToAll(sendinfotxt,*(p->playerFd));
     messageToClient(*(pTo->playerFd),sendinfotxt);
     free(sendinfotxt);
+    char gone[32];
+    snprintf(gone, sizeof(gone), PLAYER_GONE SPLIT "%d", idOf);
+    messageToClient(*(pTo->playerFd), gone);
 }
 
 void sendInfoMessage(Player* p, char* msg) {

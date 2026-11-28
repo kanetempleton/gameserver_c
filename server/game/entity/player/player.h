@@ -1,6 +1,10 @@
 #ifndef PLAYER_H
 #define PLAYER_H
 
+#define INVENTORY_SIZE 40
+#define ITEM_DOLLAR 1
+#define DEFAULT_LOOK "00000kuL4"
+
 typedef struct {
     int * playerId;
     int * playerFd;
@@ -17,6 +21,14 @@ typedef struct {
     double lastSpawnAt;
     double lastWorldMapAt;
     double lastTravelAt;
+    double lastMessageAt;
+    /* character, stats and items (saved in data/player/<name>.txt) */
+    char look[12];         /* appearance code, see Avatar in the client */
+    int hasLook;           /* 0 until the player has made their character */
+    long created;          /* account creation time (0 = before this was recorded) */
+    int level, hp, maxHp, power, maxPower;
+    int inv[INVENTORY_SIZE][2];    /* item id, amount (0 = empty) */
+    int starterGiven;
 } Player;
 Player * newPlayer();
 void initPlayer(Player * p, char* name, int fd, int id);

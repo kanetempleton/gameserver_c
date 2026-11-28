@@ -122,7 +122,7 @@ void sendNpcsInSection(Player* p) {
 
 void sendLoginNotice(Player* p) {
     sendInfoMessage(p, "Welcome! This world is built by its players.");
-    sendInfoMessage(p, "Click Open Map Editor (bottom right) to build.");
+    sendInfoMessage(p, "To build, open the wrench tab (top right) and click Open Map Editor.");
     sendInfoMessage(p, "Blank chunks: anyone can build. Built: admins only.");
     sendInfoMessage(p, "Map icon (top right) shows the whole world.");
 }

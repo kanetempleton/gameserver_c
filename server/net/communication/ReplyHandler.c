@@ -10,6 +10,7 @@
 #include "../../game/game.h"
 #include "../../util/text.h"
 #include "BuildHandler.h"
+#include "PlayerHandler.h"
 
 /* ------------------------------------------------------------------------
  * Security notes (the server is reachable from the internet via the
@@ -96,6 +97,7 @@ char* getReply(Server* s, int from, char* rcv) {
         loadPlayerInfo(me);
         sendPlayerDataToClient(mainGame, me);
         sendLoginNotice(me);
+        sendPlayerSetup(me);
     }
     else if (strcmp(action, PLAYER_LOGOUT_REQUEST) == 0) {
         sendLogoutSignalToPlayer(me);
@@ -138,7 +140,7 @@ char* getReply(Server* s, int from, char* rcv) {
         int sec = computeMapDataSection(*(me->absX), *(me->absY));
         actionToPlayersInMapSection(mainGame, sec, sendPublicChatOfPlayerTo, me, words[3]);
     }
-    else {
+    else if (!handlePlayerAction(me, action, words, n)) {
         handleBuildAction(me, action, words, n);
     }
     return "";

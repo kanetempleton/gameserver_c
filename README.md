@@ -8,6 +8,8 @@ The client (SDL2, compiled to WebAssembly for the browser) is in [gameclient_c](
 
 ![Screenshots: talking to an NPC, the map editor, the pixel art editor and the world map](docs/screenshots.png)
 
+![Screenshots: the character creator, chat above heads with the inventory, private messages, and the equipment tab](docs/interface.png)
+
 ## What the game does
 
 - **Multiplayer world.** You walk around a tile map with the arrow keys, see other players, and chat with the players in the same area.
@@ -17,7 +19,10 @@ The client (SDL2, compiled to WebAssembly for the browser) is in [gameclient_c](
 - **Player-made tiles.** An in-game pixel art editor makes 32×32 tiles. Each tile gets a name and a choice of whether players can walk on it. It's added to a shared library that everyone can paint with.
 - **Player-made NPCs.** You draw a character, set its name, level and hitpoints, place it on the map, and write its dialogue in a guided editor. Dialogue can have pages, and the player picks between replies.
 - **World map.** A map of every chunk that's been built, drawn from the real map data. Click any chunk to travel there.
-- **Accounts.** Passwords are stored as salted PBKDF2-SHA256 hashes, so nobody can read them.
+- **Characters.** New players design how they look (body, skin, hair, shirt, legs, colours). Everyone in the chunk sees it, and it's saved with the player.
+- **Private messages** between any two players, saved on the server with unread counts, so they arrive even if you were offline.
+- **Inventory and stats.** Every player starts with $25 in a 40-slot inventory, at level 1 with 10 health and 1 power.
+- **Accounts.** Players can change their password in game. Passwords are stored as salted PBKDF2-SHA256 hashes, so nobody can read them.
 
 ## How it works
 
@@ -57,7 +62,14 @@ this server (C)  ──  data/  (plain text files)
 | `548` | client → server | talk to an NPC |
 | `549` / `550` | client → server | fetch the world map / travel to a chunk |
 | `552` | client → server | fetch the tile and NPC libraries |
+| `553` | client → server | set your look (9-character code) |
+| `554` | client → server | fetch the minimap (your chunk and the 8 around it) |
+| `555` / `556` / `557` | client → server | check a player exists / send a private message / open a conversation |
+| `558` | client → server | change password |
 | `530` / `531` / `532` | server → client | NPC here / NPC gone / NPC dialogue |
+| `533` / `534` | server → client | player here (with name and look) / player gone |
+| `537` | server → client | your look, and whether you've made your character yet |
+| `567`–`574` | server → client | minimap, inventory, stats, player exists, conversation list, conversation, new message, account info |
 | `560`–`566` | server → client | tile catalog, tile art, chunk status (who may edit), results, NPC catalog, NPC art, world map |
 
 The older messages (login, movement, chat, map loading) are listed in `server/net/communication/Codes.h`.
@@ -68,7 +80,9 @@ The live world lives in `server/data/`. It isn't tracked by git, so `git pull` n
 
 ```
 data/login/<name>.txt         account (PBKDF2 hash)
-data/player/<name>.txt        position
+data/player/<name>.txt        position, look, stats, inventory, account creation date
+data/messages/<a>__<b>.txt    a conversation (last 200 messages)
+data/messages/inbox/<name>.txt  a player's conversations and unread counts
 data/map/<section>.txt        a chunk: 12 rows of 14 tile codes
 data/map/<section>.meta       who built it
 data/tiles/tiles.txt          tile library: id, walkable, creator, name
@@ -128,4 +142,4 @@ The 2026 revival kept the original code and design, with these changes:
   - stopped trusting client-sent player ids
   - fixed a path traversal and several buffer overflows
 - **Performance:** fixed CPU spins.
-- **Gameplay:** added the builder features above.
+- **Gameplay:** added the builder, characters, private messages, inventory and stats above.
