@@ -14,6 +14,7 @@ int handleBuildAction(Player* me, const char* action, char** words, int n);
 void sendChunkStatus(Player* p);
 void sendNpcsInSection(Player* p);
 void movePlayerTo(Player* me, int x, int y);   /* teleport (travel, respawn) */
-void npcsTick(void);                           /* wandering NPCs (game loop) */
+void npcsTick(void);
+void announceNpc(Npc* n);                      /* tell its chunk where it is */                           /* wandering NPCs (game loop) */
 void sendLoginNotice(Player* p);
 #endif

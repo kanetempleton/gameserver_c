@@ -37,6 +37,10 @@ typedef struct {
     int wander;            /* 0: stays put. N: walks around within N tiles of where it was placed */
     int cross;             /* the slowest tiles it can walk on: 0 = normal ground only,
                               1 = also slowness-1 tiles (e.g. water)... Solid tiles never. */
+    int maxHit;            /* combat: most damage it can do in one hit */
+    int def;               /* combat: makes it harder to hit */
+    int respawn;           /* seconds until it comes back after being killed */
+    int drop;              /* item it leaves when killed (0 = nothing) */
     char name[NPC_NAME_MAX + 1];
     char creator[13];
 } NpcDef;
@@ -51,6 +55,11 @@ int npcLib_create(const char* name, int level, int hp, int talk, int attack,
 int npcLib_update(int id, const char* name, int level, int hp, int talk, int attack,
                   const char* art, char* err, int errLen);
 void npcLib_setMovement(int id, int wander, int cross);  /* clamps; saves */
+void npcLib_setCombat(int id, int maxHit, int def, int respawn);  /* clamps; saves */
+#define NPC_MAX_HIT 99
+#define NPC_MAX_DEF 99
+#define NPC_DEFAULT_RESPAWN 60
+#define NPC_MAX_RESPAWN 3600
 int npcLib_loadArt(int id, char* out);   /* ART_LEN+1 bytes; 0 on success */
 
 int dialogue_valid(const char* d, char* err, int errLen);

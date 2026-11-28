@@ -2,7 +2,9 @@
 #define PLAYER_H
 
 #define INVENTORY_SIZE 40
-#define ITEM_DOLLAR 1
+#define EQUIPMENT_SLOTS 7          /* head, torso, legs, feet, hands, weapon, shield */
+#define QUEST_TUTORIAL 0
+#define NUM_QUESTS 1
 #define DEFAULT_LOOK "00000kuL4"
 
 typedef struct {
@@ -35,6 +37,13 @@ typedef struct {
     int breathTicks, regenTicks;
     int inv[INVENTORY_SIZE][2];    /* item id, amount (0 = empty) */
     int starterGiven;
+    int equip[EQUIPMENT_SLOTS];    /* item id worn in each slot (0 = nothing) */
+    int xp, skillPoints;           /* skill points: one per level, spent on Power or Health */
+    int quest[NUM_QUESTS];         /* 0 not started, then each quest's own steps */
+    /* combat (not saved) */
+    int combatTarget;              /* spawn key of the NPC you're attacking, or 0 */
+    double nextAttackAt;
+    double lastCombatAt;
 } Player;
 Player * newPlayer();
 void initPlayer(Player * p, char* name, int fd, int id);

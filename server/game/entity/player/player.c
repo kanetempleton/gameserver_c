@@ -1,4 +1,5 @@
 #include "player.h"
+#include "../../world/Items.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -41,6 +42,11 @@ void initPlayer(Player * p, char* name, int fd, int id) {
     p->power = p->maxPower = 1;
     p->cardio = p->maxCardio = 10;
     p->moveClock = p->envClock = p->lastHurtAt = 0;
+    memset(p->equip, 0, sizeof(p->equip));
+    memset(p->quest, 0, sizeof(p->quest));
+    p->xp = p->skillPoints = 0;
+    p->combatTarget = 0;
+    p->nextAttackAt = p->lastCombatAt = 0;
     p->breathTicks = p->regenTicks = 0;
     memset(p->inv, 0, sizeof(p->inv));
     p->starterGiven = 0;
@@ -74,6 +80,9 @@ void setPlayerToNew(Player * p) { //initialize fields to what they should be for
  *   stats <level> <hp> <maxhp> <power> <maxpower> <cardio> <maxcardio>
  *   starter 1
  *   inv <slot> <item> <amount>      (one line per filled slot)
+ *   equip <slot> <item>             (one line per worn item)
+ *   xp <xp> <skill points>
+ *   quest <id> <state>
  *   EOF
  * Older files only have the first line; the rest get defaults. */
 void savePlayerInfo(Player * p) {
@@ -97,6 +106,15 @@ void savePlayerInfo(Player * p) {
     for (int i = 0; i < INVENTORY_SIZE; i++) {
         if (p->inv[i][0] > 0 && p->inv[i][1] > 0)
             fprintf(fp, "inv %d %d %d\n", i, p->inv[i][0], p->inv[i][1]);
+    }
+    for (int i = 0; i < EQUIPMENT_SLOTS; i++) {
+        if (p->equip[i] > 0)
+            fprintf(fp, "equip %d %d\n", i, p->equip[i]);
+    }
+    fprintf(fp, "xp %d %d\n", p->xp, p->skillPoints);
+    for (int i = 0; i < NUM_QUESTS; i++) {
+        if (p->quest[i])
+            fprintf(fp, "quest %d %d\n", i, p->quest[i]);
     }
     fprintf(fp, "EOF");
     fclose(fp);
@@ -135,6 +153,13 @@ void loadPlayerInfo(Player * p) { //called on login
             } else if (sscanf(line, "inv %d %d %d", &a, &b, &c) == 3 && a >= 0 && a < INVENTORY_SIZE) {
                 p->inv[a][0] = b;
                 p->inv[a][1] = c;
+            } else if (sscanf(line, "equip %d %d", &a, &b) == 2 && a >= 0 && a < EQUIPMENT_SLOTS) {
+                p->equip[a] = b;
+            } else if (sscanf(line, "xp %d %d", &a, &b) == 2) {
+                p->xp = a < 0 ? 0 : a;
+                p->skillPoints = b < 0 ? 0 : b;
+            } else if (sscanf(line, "quest %d %d", &a, &b) == 2 && a >= 0 && a < NUM_QUESTS) {
+                p->quest[a] = b;
             }
         }
         fclose(fp);

@@ -7,6 +7,7 @@
 #include "../../game/world/Chunks.h"
 #include "../../game/world/Messages.h"
 #include "../../game/world/TileLib.h"
+#include "../../game/world/Items.h"
 #include "../../game/map/MapData.h"
 #include "../../util/text.h"
 #include <stdio.h>
@@ -75,7 +76,7 @@ static Player* onlinePlayer(const char* name) {
     return NULL;
 }
 
-static void sendInventory(Player* p) {
+void sendInventory(Player* p) {
     char buf[1024];
     int len = 0;
     buf[0] = '\0';
@@ -84,6 +85,190 @@ static void sendInventory(Player* p) {
             len += snprintf(buf + len, sizeof(buf) - len, "%s%d,%d,%d", len ? "|" : "", i, p->inv[i][0], p->inv[i][1]);
     }
     sendf(p, INVENTORY SPLIT "%s", len ? buf : "-");
+}
+
+/* ---------------- items ---------------- */
+
+/* adds to a stack if it stacks, else the first empty slot. 0 if full. */
+int inv_add(Player* p, int item, int amount) {
+    const ItemDef* d = item_get(item);
+    if (d && d->stackable) {
+        for (int i = 0; i < INVENTORY_SIZE; i++) {
+            if (p->inv[i][0] == item && p->inv[i][1] > 0) {
+                p->inv[i][1] += amount;
+                return 1;
+            }
+        }
+    }
+    for (int i = 0; i < INVENTORY_SIZE; i++) {
+        if (p->inv[i][0] <= 0 || p->inv[i][1] <= 0) {
+            p->inv[i][0] = item;
+            p->inv[i][1] = d && d->stackable ? amount : 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int inv_count(Player* p, int item) {
+    int n = 0;
+    for (int i = 0; i < INVENTORY_SIZE; i++) {
+        if (p->inv[i][0] == item)
+            n += p->inv[i][1];
+    }
+    return n;
+}
+
+/* removes one of item. 1 if it had one. */
+int inv_take(Player* p, int item) {
+    for (int i = 0; i < INVENTORY_SIZE; i++) {
+        if (p->inv[i][0] == item && p->inv[i][1] > 0) {
+            if (--p->inv[i][1] <= 0)
+                p->inv[i][0] = p->inv[i][1] = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int owns(Player* p, int item) {
+    if (inv_count(p, item) > 0)
+        return 1;
+    for (int i = 0; i < EQUIPMENT_SLOTS; i++) {
+        if (p->equip[i] == item)
+            return 1;
+    }
+    return 0;
+}
+
+void sendEquipment(Player* p) {
+    char buf[256];
+    int len = 0;
+    buf[0] = '\0';
+    for (int i = 0; i < EQUIPMENT_SLOTS; i++) {
+        if (p->equip[i] > 0)
+            len += snprintf(buf + len, sizeof(buf) - len, "%s%d,%d", len ? "|" : "", i, p->equip[i]);
+    }
+    sendf(p, EQUIPMENT SPLIT "%s", len ? buf : "-");
+}
+
+/* everyone in the chunk (you included) redraws you: look, sword, hat */
+void broadcastLook(Player* me) {
+    int sec = computeMapDataSection(*(me->absX), *(me->absY));
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        Player* o = mainGame->players[i];
+        if (o != NULL && o != me && *(o->loggedIn) && computeMapDataSection(*(o->absX), *(o->absY)) == sec)
+            sendPlayerPresenceTo(me, o, *(me->absX), *(me->absY));
+    }
+}
+
+int playerBonus(Player* p, int which) {    /* 0 damage, 1 accuracy, 2 def */
+    int total = 0;
+    for (int i = 0; i < EQUIPMENT_SLOTS; i++) {
+        const ItemDef* d = item_get(p->equip[i]);
+        if (d)
+            total += which == 0 ? d->damage : which == 1 ? d->accuracy : d->def;
+    }
+    return total;
+}
+
+/* 580: click an item in the inventory to wear or wield it */
+static void doEquip(Player* me, char** w, int n) {
+    if (n < 4)
+        return;
+    int slot = atoi(w[3]);
+    if (slot < 0 || slot >= INVENTORY_SIZE || me->inv[slot][0] <= 0)
+        return;
+    const ItemDef* d = item_get(me->inv[slot][0]);
+    if (d == NULL || d->slot < 0) {
+        result(me, 0, "item", d ? "You can't wear or wield that." : "Nothing interesting happens.");
+        return;
+    }
+    int old = me->equip[d->slot];
+    me->equip[d->slot] = d->id;
+    me->inv[slot][0] = old;                /* swap whatever was worn back into that slot */
+    me->inv[slot][1] = old ? 1 : 0;
+    sendInventory(me);
+    sendEquipment(me);
+    broadcastLook(me);
+    savePlayerInfo(me);
+}
+
+/* 581: click a worn item in the equipment tab to take it off */
+static void doUnequip(Player* me, char** w, int n) {
+    if (n < 4)
+        return;
+    int slot = atoi(w[3]);
+    if (slot < 0 || slot >= EQUIPMENT_SLOTS || me->equip[slot] <= 0)
+        return;
+    if (!inv_add(me, me->equip[slot], 1)) {
+        result(me, 0, "item", "Your inventory is full.");
+        return;
+    }
+    me->equip[slot] = 0;
+    sendInventory(me);
+    sendEquipment(me);
+    broadcastLook(me);
+    savePlayerInfo(me);
+}
+
+/* ---------------- experience and skills ---------------- */
+
+/* total xp needed to reach a level: 30, 90, 180, 300... */
+static int xpForLevel(int level) { return 15 * level * (level - 1); }
+
+void sendXp(Player* p) {
+    sendf(p, XP_INFO SPLIT "%d" SPLIT "%d" SPLIT "%d" SPLIT "%d" SPLIT "%d",
+          p->xp, xpForLevel(p->level), xpForLevel(p->level + 1), p->level, p->skillPoints);
+}
+
+void gainXp(Player* p, int amount) {
+    if (amount <= 0)
+        return;
+    p->xp += amount;
+    int levels = 0;
+    while (p->xp >= xpForLevel(p->level + 1) && p->level < 99) {
+        p->level++;
+        p->skillPoints++;
+        levels++;
+    }
+    if (levels) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Congratulations, you reached level %d! Choose a skill to advance in the Stats tab.", p->level);
+        sendInfoMessage(p, msg);
+        result(p, 1, "level", msg);
+        sendStats(p);
+        savePlayerInfo(p);
+    }
+    sendXp(p);
+}
+
+/* 584: spend a skill point */
+static void doChooseSkill(Player* me, char** w, int n) {
+    if (n < 4 || me->skillPoints <= 0)
+        return;
+    if (strcmp(w[3], "power") == 0) {
+        me->maxPower++;
+        me->power = me->maxPower;
+        sendInfoMessage(me, "Your Power went up - you hit harder now.");
+    } else if (strcmp(w[3], "health") == 0) {
+        me->maxHp += 5;
+        me->hp += 5;
+        sendInfoMessage(me, "Your Health went up by 5.");
+    } else {
+        return;
+    }
+    me->skillPoints--;
+    sendStats(me);
+    sendXp(me);
+    broadcastHealth(me, 0);
+    savePlayerInfo(me);
+}
+
+/* ---------------- quests ---------------- */
+
+void sendQuest(Player* p, int quest) {
+    sendf(p, QUEST_STATE SPLIT "%d" SPLIT "%d", quest, p->quest[quest]);
 }
 
 void sendStats(Player* p) {
@@ -119,7 +304,7 @@ static void healthTo(Player* p, int id, int damage, int hp, int maxHp) {
 }
 
 /* tells everyone in the chunk (you included) about a hit or a health change */
-static void broadcastHealth(Player* p, int damage) {
+void broadcastHealth(Player* p, int damage) {
     int sec = computeMapDataSection(*(p->absX), *(p->absY));
     for (int i = 0; i < MAX_PLAYERS; i++) {
         Player* o = mainGame->players[i];
@@ -129,6 +314,7 @@ static void broadcastHealth(Player* p, int damage) {
 }
 
 static void die(Player* p) {
+    p->combatTarget = 0;
     sendf(p, YOU_DIED SPLIT "1");
     sendInfoMessage(p, "You died.");
     p->hp = p->maxHp;
@@ -153,6 +339,22 @@ static void die(Player* p) {
     sendStats(p);
     broadcastHealth(p, 0);
     savePlayerInfo(p);
+}
+
+/* damage from anything (NPC hits); shows the hitsplat, may kill you */
+void playerHurt(Player* p, int damage) {
+    double t = now();
+    p->lastHurtAt = t;
+    p->regenTicks = 0;
+    if (damage > 0) {
+        p->hp -= damage;
+        if (p->hp < 0)
+            p->hp = 0;
+    }
+    broadcastHealth(p, damage > 0 ? damage : -1);   /* -1: a miss (a blue 0) */
+    sendStats(p);
+    if (p->hp == 0)
+        die(p);
 }
 
 /* Once a second: the tile you're standing on can hurt you (lava), and
@@ -210,6 +412,10 @@ void sendPlayerSetup(Player* p) {
     sendf(p, MY_LOOK SPLIT "%s" SPLIT "%d", p->look, p->hasLook);
     sendInventory(p);
     sendStats(p);
+    sendEquipment(p);
+    sendXp(p);
+    for (int q = 0; q < NUM_QUESTS; q++)
+        sendQuest(p, q);
     char list[3600];
     pm_list(p->playerName, list, sizeof(list));
     sendf(p, PM_LIST SPLIT "%s", list[0] ? list : "-");
@@ -316,6 +522,9 @@ int handlePlayerAction(Player* me, const char* action, char** w, int n) {
     else if (strcmp(action, SEND_PM) == 0) doSendPm(me, w, n);
     else if (strcmp(action, OPEN_CONVO) == 0) doOpenConvo(me, w, n);
     else if (strcmp(action, CHANGE_PASSWORD) == 0) doChangePassword(me, w, n);
+    else if (strcmp(action, EQUIP_ITEM) == 0) doEquip(me, w, n);
+    else if (strcmp(action, UNEQUIP_ITEM) == 0) doUnequip(me, w, n);
+    else if (strcmp(action, CHOOSE_SKILL) == 0) doChooseSkill(me, w, n);
     else
         return 0;
     return 1;

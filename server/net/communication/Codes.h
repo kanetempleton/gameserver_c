@@ -39,9 +39,9 @@
 #define SAVE_CHUNK "541"          // section, 504 chars of tile codes
 #define CREATE_TILE "542"         // walk,slow,dps,swim, name, art
 #define EDIT_TILE "559"           // id, walk,slow,dps,swim, name, art or "-" (admins, or the tile's maker)
-#define EDIT_NPC "540"            // id, level, hp, options, name, art or "-", wander,cross (admins, or the NPC's maker)
+#define EDIT_NPC "540"            // id, level, hp, options, name, art or "-", wander,cross,maxhit,def,respawn (admins, or the NPC's maker)
 #define GET_TILE_ART "543"        // tile id (up to 9 ids)
-#define CREATE_NPC "544"          // level, hp, options("10"=talk,attack), name, art, wander,cross
+#define CREATE_NPC "544"          // level, hp, options("10"=talk,attack), name, art, wander,cross,maxhit,def,respawn
 #define GET_NPC_ART "545"         // npc type id (up to 9 ids)
 #define SPAWN_NPC "546"           // type, x, y, dialogue or "-"
 #define REMOVE_NPC "547"          // spawn key
@@ -59,7 +59,7 @@
 #define TILE_ART "561"            // id, art
 #define CHUNK_STATUS "562"        // section, canEdit, reason, isAdmin, builtBy
 #define BUILD_RESULT "563"        // ok(0/1), kind, id, message
-#define NPC_CATALOG "564"         // id,lvl,hp,ops,hasArt,wander,cross,creator,name|...
+#define NPC_CATALOG "564"         // id,lvl,hp,ops,hasArt,wander,cross,maxhit,def,respawn,creator,name|...
 #define NPC_ART "565"             // id, art
 #define WORLD_MAP "566"           // B,count | C,entries | E
 
@@ -72,9 +72,23 @@
 #define CHANGE_PASSWORD "558"     // old, new
 
 //player info - to client
-#define PLAYER_HERE "533"         // id, x, y, name, look, hp, maxhp
+#define PLAYER_HERE "533"         // id, x, y, name, look, hp, maxhp, weapon,head
 #define PLAYER_HIT "575"          // id, damage (0 = just a health change), hp, maxhp
 #define YOU_DIED "576"
+#define EQUIPMENT "577"           // slot,item|... or "-"
+#define GROUND_ITEM "578"         // id, item, amount, x, y
+#define GROUND_GONE "579"         // id
+#define COMBAT_ANIM "590"         // p (player attacks npc) or n (npc attacks player), attacker id, target id
+#define NPC_HIT "591"             // npc key, damage, hp, maxhp
+#define XP_INFO "593"             // xp, xp at this level, xp for the next, level, skill points
+#define QUEST_STATE "594"         // quest id, state
+// client -> server: items, combat
+#define EQUIP_ITEM "580"          // inventory slot
+#define UNEQUIP_ITEM "581"        // equipment slot
+#define ATTACK_NPC "582"          // npc key
+#define PICK_UP "583"             // ground item id
+#define CHOOSE_SKILL "584"        // power / health
+#define DIALOGUE_ACTION "585"     // npc key, action number (scripted dialogue, e.g. the tutorial)
 #define PLAYER_GONE "534"         // id
 #define MY_LOOK "537"             // look, chosen(0/1)
 #define MINIMAP "567"             // center section, sec,data|...

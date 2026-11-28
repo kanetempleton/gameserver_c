@@ -1,4 +1,6 @@
 #include "NpcLib.h"
+#include "Items.h"
+#include <strings.h>
 #include "../../util/text.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +27,9 @@ static void saveDefs(void) {
         "# op <num>   = enable a click option (0 = talk to, 1 = attack)\n"
         "# walk <num> = wanders within <num> tiles of where it was placed (0 = stays put)\n"
         "# thru <num> = can walk on tiles up to this slowness (0 = normal ground only)\n"
+        "# hit <num>  = most damage it does in one hit     def <num> = defence\n"
+        "# respawn <seconds> = time to come back after being killed (default 60)\n"
+        "# drop <item id> = what it leaves behind when killed\n"
         "# by <name>  = player who made it (player-made NPCs have art/<id>.txt)\n"
         "# n <text>   = name (always last)\n"
         "#\n"
@@ -40,6 +45,13 @@ static void saveDefs(void) {
             len += snprintf(out + len, cap - len, " walk %d", d->wander);
         if (d->cross)
             len += snprintf(out + len, cap - len, " thru %d", d->cross);
+        if (d->maxHit)
+            len += snprintf(out + len, cap - len, " hit %d", d->maxHit);
+        if (d->def)
+            len += snprintf(out + len, cap - len, " def %d", d->def);
+        if (d->respawn != NPC_DEFAULT_RESPAWN)
+            len += snprintf(out + len, cap - len, " respawn %d", d->respawn);
+        len += snprintf(out + len, cap - len, " drop %d", d->drop);
         if (d->creator[0] && strcmp(d->creator, "-") != 0)
             len += snprintf(out + len, cap - len, " by %s", d->creator);
         len += snprintf(out + len, cap - len, " n %s\n", d->name);
@@ -53,6 +65,7 @@ void npcLib_init(void) {
     makeDirs(NPC_ART_DIR);
     makeDirs(DIALOGUE_DIR);
     numDefs = 0;
+    int upgraded = 0;
     FILE* fp = fopen(NPC_FILE, "r");
     if (fp == NULL) {
         printf("[npc] %s not found\n", NPC_FILE);
@@ -67,6 +80,8 @@ void npcLib_init(void) {
         memset(&d, 0, sizeof(d));
         strcpy(d.creator, "-");
         d.level = 1;
+        d.respawn = NPC_DEFAULT_RESPAWN;
+        int hasDrop = 0;
         char* save = NULL;
         char* tok = strtok_r(line, " ", &save);
         d.id = (int)strtol(tok, NULL, 10);
@@ -90,6 +105,10 @@ void npcLib_init(void) {
             else if (strcmp(tok, "lvl") == 0) d.level = atoi(val);
             else if (strcmp(tok, "walk") == 0) d.wander = atoi(val);
             else if (strcmp(tok, "thru") == 0) d.cross = atoi(val);
+            else if (strcmp(tok, "hit") == 0) d.maxHit = atoi(val);
+            else if (strcmp(tok, "def") == 0) d.def = atoi(val);
+            else if (strcmp(tok, "respawn") == 0) d.respawn = atoi(val);
+            else if (strcmp(tok, "drop") == 0) { d.drop = atoi(val); hasDrop = 1; }
             else if (strcmp(tok, "op") == 0) {
                 int o = atoi(val);
                 if (o >= 0 && o < 2) d.options[o] = 1;
@@ -99,12 +118,19 @@ void npcLib_init(void) {
         }
         if (!named || npcLib_get(d.id) != NULL)
             continue;
+        if (!hasDrop) {                      /* written before NPCs could drop things */
+            upgraded = 1;
+            if (strcasecmp(d.name, "Raccoon") == 0)
+                d.drop = ITEM_RACCOON_TAIL;  /* the tutorial's raccoon leaves its tail */
+        }
         char path[128];
         snprintf(path, sizeof(path), NPC_ART_DIR "/%d.txt", d.id);
         d.hasArt = access(path, R_OK) == 0;
         defs[numDefs++] = d;
     }
     fclose(fp);
+    if (upgraded)
+        saveDefs();                          /* write the new fields out once */
     printf("[npc] %d NPC types in the library\n", numDefs);
 }
 
@@ -178,6 +204,16 @@ void npcLib_setMovement(int id, int wander, int cross) {
     saveDefs();
 }
 
+void npcLib_setCombat(int id, int maxHit, int def, int respawn) {
+    NpcDef* d = npcLib_get(id);
+    if (d == NULL)
+        return;
+    d->maxHit = maxHit < 0 ? 0 : maxHit > NPC_MAX_HIT ? NPC_MAX_HIT : maxHit;
+    d->def = def < 0 ? 0 : def > NPC_MAX_DEF ? NPC_MAX_DEF : def;
+    d->respawn = respawn < 1 ? 1 : respawn > NPC_MAX_RESPAWN ? NPC_MAX_RESPAWN : respawn;
+    saveDefs();
+}
+
 int npcLib_create(const char* name, int level, int hp, int talk, int attack,
                   const char* art, const char* creator, char* err, int errLen) {
     if (!validDisplayName(name, NPC_NAME_MAX)) {
@@ -219,6 +255,7 @@ int npcLib_create(const char* name, int level, int hp, int talk, int attack,
     d->options[NPC_OPTION_TALK] = talk ? 1 : 0;
     d->options[NPC_OPTION_ATTACK] = attack ? 1 : 0;
     d->hasArt = 1;
+    d->respawn = NPC_DEFAULT_RESPAWN;
     snprintf(d->name, sizeof(d->name), "%s", name);
     snprintf(d->creator, sizeof(d->creator), "%s", creator);
     saveDefs();

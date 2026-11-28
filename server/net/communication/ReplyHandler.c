@@ -11,6 +11,7 @@
 #include "../../util/text.h"
 #include "BuildHandler.h"
 #include "PlayerHandler.h"
+#include "Combat.h"
 
 /* ------------------------------------------------------------------------
  * Security notes (the server is reachable from the internet via the
@@ -111,6 +112,7 @@ char* getReply(Server* s, int from, char* rcv) {
         sendChunkStatus(me);
         fetchPlayersInMapSection(mainGame, me);
         sendNpcsInSection(me);                     /* only this chunk's NPCs, only to this player */
+        sendGroundItems(me);
     }
     else if (strcmp(action, PLAYER_MOVEMENT_REQUEST) == 0) {
         if (n < 5)
@@ -122,6 +124,7 @@ char* getReply(Server* s, int from, char* rcv) {
         if (x < 0 || y < 0 || x >= WORLD_MAX_COORD || y >= WORLD_MAX_COORD || dx + dy != 1)
             return "";                              /* only single steps inside the world */
         if (tileWalkable(getTileAt(x, y)) && playerMayStep(me)) {
+            me->combatTarget = 0;                   /* walking away stops your attack */
             int oldX = *(me->absX);
             int oldY = *(me->absY);
             *(me->lastX) = oldX;
@@ -140,7 +143,7 @@ char* getReply(Server* s, int from, char* rcv) {
         int sec = computeMapDataSection(*(me->absX), *(me->absY));
         actionToPlayersInMapSection(mainGame, sec, sendPublicChatOfPlayerTo, me, words[3]);
     }
-    else if (!handlePlayerAction(me, action, words, n)) {
+    else if (!handlePlayerAction(me, action, words, n) && !handleCombatAction(me, action, words, n)) {
         handleBuildAction(me, action, words, n);
     }
     return "";

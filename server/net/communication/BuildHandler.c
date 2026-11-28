@@ -6,6 +6,7 @@
 #include "../../game/world/TileLib.h"
 #include "../../game/world/NpcLib.h"
 #include "../../game/map/MapData.h"
+#include "Combat.h"
 #include "../../util/text.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -113,11 +114,16 @@ static void sendNpcTo(Player* p, Npc* n) {
 
 static void sendNpcCb(Player* p, void* arg) { sendNpcTo(p, (Npc*)arg); }
 
+/* everyone in its chunk sees it (it moved, or came back to life) */
+void announceNpc(Npc* n) {
+    forPlayersIn(computeMapDataSection(npcX(n), npcY(n)), sendNpcCb, n);
+}
+
 void sendNpcsInSection(Player* p) {
     int sec = sectionOfPlayer(p);
     for (int i = 0; i < *(mainGame->nextNPCId); i++) {
         Npc* n = mainGame->npcs[i];
-        if (n != NULL && computeMapDataSection(npcX(n), npcY(n)) == sec)
+        if (n != NULL && !n->dead && computeMapDataSection(npcX(n), npcY(n)) == sec)
             sendNpcTo(p, n);
     }
 }
@@ -156,9 +162,10 @@ static void sendNpcCatalog(Player* p, int onlyId) {
         NpcDef* d = npcLib_at(i);
         if (onlyId >= 0 && d->id != onlyId)
             continue;
-        char entry[96];
-        int el = snprintf(entry, sizeof(entry), "%d,%d,%d,%d%d,%d,%d,%d,%s,%s", d->id, d->level, d->hp,
-                          d->options[0], d->options[1], d->hasArt, d->wander, d->cross, d->creator, d->name);
+        char entry[128];
+        int el = snprintf(entry, sizeof(entry), "%d,%d,%d,%d%d,%d,%d,%d,%d,%d,%d,%s,%s", d->id, d->level, d->hp,
+                          d->options[0], d->options[1], d->hasArt, d->wander, d->cross, d->maxHit, d->def, d->respawn,
+                          d->creator, d->name);
         if (len + el + 2 > sizeof(buf)) {
             sendf(p, NPC_CATALOG SPLIT "%s", buf);
             len = 0;
@@ -268,9 +275,11 @@ static void doCreateNpc(Player* me, char** w, int n) {
         result(me, 0, "npc", 0, "%s", err);
         return;
     }
-    int wander = 0, cross = 0;
-    if (n > 8 && sscanf(w[8], "%d,%d", &wander, &cross) == 2)
+    int wander = 0, cross = 0, maxHit = 0, def = 0, respawn = NPC_DEFAULT_RESPAWN;
+    if (n > 8 && sscanf(w[8], "%d,%d,%d,%d,%d", &wander, &cross, &maxHit, &def, &respawn) >= 2) {
         npcLib_setMovement(id, wander, cross);
+        npcLib_setCombat(id, maxHit, def, respawn);
+    }
     printf("%s created NPC type %d (%s)\n", me->playerName, id, w[6]);
     forPlayersIn(0, sendNpcCatalogCb, &id);
     sendf(me, NPC_ART SPLIT "%d" SPLIT "%s", id, w[7]);
@@ -343,9 +352,11 @@ static void doEditNpc(Player* me, char** w, int n) {
         result(me, 0, "npc", 0, "%s", err);
         return;
     }
-    int wander = d->wander, cross = d->cross;
-    if (n > 9 && sscanf(w[9], "%d,%d", &wander, &cross) == 2)
+    int wander = d->wander, cross = d->cross, maxHit = d->maxHit, def = d->def, respawn = d->respawn;
+    if (n > 9 && sscanf(w[9], "%d,%d,%d,%d,%d", &wander, &cross, &maxHit, &def, &respawn) >= 2) {
         npcLib_setMovement(id, wander, cross);
+        npcLib_setCombat(id, maxHit, def, respawn);
+    }
     for (int i = 0; i < *(mainGame->nextNPCId); i++) {   /* the placed ones pick up the changes */
         Npc* placed = mainGame->npcs[i];
         if (placed != NULL && *(placed->npcID) == id) {
@@ -481,11 +492,13 @@ static void doTalk(Player* me, char** w, int n) {
     if (n < 4)
         return;
     Npc* npc = findNpcByKey(mainGame, atoi(w[3]), NULL);
-    if (npc == NULL || computeMapDataSection(npcX(npc), npcY(npc)) != sectionOfPlayer(me))
+    if (npc == NULL || npc->dead || computeMapDataSection(npcX(npc), npcY(npc)) != sectionOfPlayer(me))
         return;
     int editing = n > 4 && strcmp(w[4], "edit") == 0 && canManageNpc(me, npc);
     if (!editing && (abs(npcX(npc) - *(me->absX)) > 1 || abs(npcY(npc) - *(me->absY)) > 1))
         return;                                    /* you have to stand next to it to talk */
+    if (!editing && tutorial_talk(me, npc))
+        return;                                    /* the Tour Guide's tutorial */
     char d[DIALOGUE_MAX_LEN + 1];
     if (!npc->hasDialogue || dialogue_load(npc->spawnKey, d, sizeof(d)) != 0) {
         snprintf(d, sizeof(d), "Hi, I'm %s! Nobody has given me anything to say yet.", npcName(npc));
@@ -527,7 +540,7 @@ static void doWorldMap(Player* me) {
 static int npcOnTile(int x, int y, Npc* except) {
     for (int i = 0; i < *(mainGame->nextNPCId); i++) {
         Npc* o = mainGame->npcs[i];
-        if (o != NULL && o != except && npcX(o) == x && npcY(o) == y)
+        if (o != NULL && o != except && !o->dead && npcX(o) == x && npcY(o) == y)
             return 1;
     }
     return 0;
@@ -544,8 +557,8 @@ void npcsTick(void) {
         if (n == NULL)
             continue;
         NpcDef* d = npcLib_get(*(n->npcID));
-        if (d == NULL || d->wander <= 0 || t < n->nextMoveAt)
-            continue;
+        if (d == NULL || d->wander <= 0 || t < n->nextMoveAt || n->dead || npcInCombat(n))
+            continue;                                /* fighting NPCs stand their ground */
         n->nextMoveAt = t + 1.0 + (rand() % 3000) / 1000.0;   /* every 1-4 seconds */
         static const int dirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         int k = rand() % 4;

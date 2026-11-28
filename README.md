@@ -26,6 +26,13 @@ The client (SDL2, compiled to WebAssembly for the browser) is in [gameclient_c](
 - **Characters.** New players design how they look (body, skin, hair, shirt, legs, colours). Everyone in the chunk sees it, and it's saved with the player.
 - **Private messages** between any two players, saved on the server with unread counts, so they arrive even if you were offline.
 - **Inventory and stats.** Every player starts with $25 in a 40-slot inventory, at level 1 with 10 health, 1 power and 10 Cardio.
+- **Combat, items and XP.**
+  - Fights with NPCs run in RuneScape-style 0.6 second ticks. You and the NPC have to be next to each other.
+  - Hit chance comes from accuracy against DEF. Damage comes from Power and your weapon.
+  - Killed NPCs drop their item (a raccoon drops its tail) and respawn after a set time.
+  - XP levels you up, and each level gives a skill point for Power or Health.
+  - Items can be worn: the sword and the Raccoon Tail Hat show on your character for everyone.
+- **The tutorial quest.** The Tour Guide's scripted conversation tracks your progress: it gives you a sword, sends you after the raccoon, and turns its tail into a hat.
 - **Health and damage.**
   - The server checks every player's tile once a second. Damaging tiles hurt, and swimming uses up Cardio and then drowns you.
   - Health comes back slowly when you're safe. At 0 health you respawn at the start with full health.
@@ -78,6 +85,11 @@ this server (C)  ──  data/  (plain text files)
 | `530` / `531` / `532` | server → client | NPC here / NPC gone / NPC dialogue |
 | `533` / `534` | server → client | player here (with name, look and health) / player gone |
 | `575` / `576` | server → client | a player was hit or healed (shown to everyone in the chunk) / you died |
+| `580` / `581` | client → server | wear an inventory item / take off an equipment slot |
+| `582` / `583` / `584` / `585` | client → server | attack an NPC / pick up an item / spend a skill point / pick a scripted dialogue reply |
+| `577` / `578` / `579` | server → client | your equipment / an item on the ground / an item gone |
+| `590` / `591` | server → client | an attack animation / an NPC was hit |
+| `593` / `594` | server → client | XP and level / quest progress |
 | `537` | server → client | your look, and whether you've made your character yet |
 | `567`–`574` | server → client | minimap, inventory, stats, player exists, conversation list, conversation, new message, account info |
 | `560`–`566` | server → client | tile catalog, tile art, chunk status (who may edit), results, NPC catalog, NPC art, world map |
@@ -90,14 +102,14 @@ The live world lives in `server/data/`. It isn't tracked by git, so `git pull` n
 
 ```
 data/login/<name>.txt         account (PBKDF2 hash)
-data/player/<name>.txt        position, look, stats, inventory, account creation date
+data/player/<name>.txt        position, look, stats, inventory, equipment, XP, quests, account creation date
 data/messages/<a>__<b>.txt    a conversation (last 200 messages)
 data/messages/inbox/<name>.txt  a player's conversations and unread counts
 data/map/<section>.txt        a chunk: 12 rows of 14 tile codes
 data/map/<section>.meta       who built it
 data/tiles/tiles.txt          tile library: id, walkable/slowness/damage/swim, creator, name
 data/tiles/art/<id>.txt       32x32 pixel art for player-made tiles
-data/npc/npcdata.txt          NPC types (level, hitpoints, options, wandering, maker, name)
+data/npc/npcdata.txt          NPC types (level, hitpoints, options, wandering, max hit, DEF, respawn, drop, maker, name)
 data/npc/art/<id>.txt         pixel art for player-made NPCs
 data/npc/spawn.txt            NPCs placed in the world
 data/npc/dialogue/<key>.txt   what each placed NPC says

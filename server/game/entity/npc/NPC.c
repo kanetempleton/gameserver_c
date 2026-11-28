@@ -41,6 +41,10 @@ void initNPC(Npc* n, int id, int x, int y,int z, int hp, char* name) {
     n->homeX = x;
     n->homeY = y;
     n->nextMoveAt = 0;
+    n->dead = 0;
+    n->respawnAt = 0;
+    n->fightingPlayer = -1;
+    n->nextAttackAt = n->lastCombatAt = 0;
 }
 void deleteNPC(Npc* n) {
     deleteEntity(n->entity);

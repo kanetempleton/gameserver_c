@@ -17,6 +17,12 @@ typedef struct {
     int hasDialogue;
     int homeX, homeY;      /* where it was placed; wanderers stay near it */
     double nextMoveAt;
+    /* combat */
+    int dead;              /* killed: hidden until respawnAt */
+    double respawnAt;
+    int fightingPlayer;    /* player id it's fighting back, or -1 */
+    double nextAttackAt;
+    double lastCombatAt;
 } Npc;
 
 Npc* newNPC();

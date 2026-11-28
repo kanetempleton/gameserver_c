@@ -1,6 +1,7 @@
 #include "game.h"
 #include "../net/communication/PlayerHandler.h"
 #include "../net/communication/BuildHandler.h"
+#include "../net/communication/Combat.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include "../net/communication/ReplyHandler.h"
@@ -411,6 +412,7 @@ void * runGame(void * arg) {
             }
         }
         npcsTick();                          //wandering NPCs
+        combatTick();                        //fights, respawns, dropped items
         /*for (int i=0; i<*(g->nextNPCId); i++) { //process NPCs
              if (g->npcs[i]!=NULL) {
                  int sec = computeMapDataSection(npcX(g->npcs[i]),npcY(g->npcs[i]));
