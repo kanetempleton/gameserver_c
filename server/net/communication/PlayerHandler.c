@@ -234,7 +234,7 @@ void gainXp(Player* p, int amount) {
     }
     if (levels) {
         char msg[96];
-        snprintf(msg, sizeof(msg), "Congratulations, you reached level %d! Choose a skill to advance in the Stats tab.", p->level);
+        snprintf(msg, sizeof(msg), "Congratulations, you reached level %d! Level up a skill in the Stats tab.", p->level);
         sendInfoMessage(p, msg);
         result(p, 1, "level", msg);
         sendStats(p);
@@ -255,6 +255,10 @@ static void doChooseSkill(Player* me, char** w, int n) {
         me->maxHp += 5;
         me->hp += 5;
         sendInfoMessage(me, "Your Health went up by 5.");
+    } else if (strcmp(w[3], "cardio") == 0) {
+        me->maxCardio += 2;
+        me->cardio = me->maxCardio;
+        sendInfoMessage(me, "Your Cardio went up by 2 - you can swim for longer.");
     } else {
         return;
     }

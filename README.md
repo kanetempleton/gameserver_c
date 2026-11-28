@@ -30,7 +30,7 @@ The client (SDL2, compiled to WebAssembly for the browser) is in [gameclient_c](
   - Fights with NPCs run in RuneScape-style 0.6 second ticks. You and the NPC have to be next to each other.
   - Hit chance comes from accuracy against DEF. Damage comes from Power and your weapon.
   - Killed NPCs drop their item (a raccoon drops its tail) and respawn after a set time.
-  - XP levels you up, and each level gives a skill point for Power or Health.
+  - XP levels you up, and each level lets you raise a skill of your choice: Health, Power or Cardio.
   - Items can be worn: the sword and the Raccoon Tail Hat show on your character for everyone.
 - **The tutorial quest.** The Tour Guide's scripted conversation tracks your progress: it gives you a sword, sends you after the raccoon, and turns its tail into a hat.
 - **Health and damage.**
@@ -86,7 +86,7 @@ this server (C)  ──  data/  (plain text files)
 | `533` / `534` | server → client | player here (with name, look and health) / player gone |
 | `575` / `576` | server → client | a player was hit or healed (shown to everyone in the chunk) / you died |
 | `580` / `581` | client → server | wear an inventory item / take off an equipment slot |
-| `582` / `583` / `584` / `585` | client → server | attack an NPC / pick up an item / spend a skill point / pick a scripted dialogue reply |
+| `582` / `583` / `584` / `585` | client → server | attack an NPC / pick up an item / level up a skill (health, power, cardio) / pick a scripted dialogue reply |
 | `577` / `578` / `579` | server → client | your equipment / an item on the ground / an item gone |
 | `590` / `591` | server → client | an attack animation / an NPC was hit |
 | `593` / `594` | server → client | XP and level / quest progress |
