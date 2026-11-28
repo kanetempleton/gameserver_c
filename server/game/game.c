@@ -8,16 +8,33 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <string.h>
+#include "world/TileLib.h"
+#include "world/NpcLib.h"
+#include "world/Chunks.h"
+#include "../util/text.h"
 
 pthread_mutex_t gameLock;
+
+/* One lock for all game state. It's recursive because request handlers
+ * (which hold it) call functions such as removePlayer that also take it. */
+void lockGame(void) { pthread_mutex_lock(&gameLock); }
+void unlockGame(void) { pthread_mutex_unlock(&gameLock); }
 
 Game* newGame() {
     return (Game*)malloc(sizeof(Game));
 }
 void initGame(Game* g) {
-    getTileAt(241,246);
-    getTileAt(241,245);
-    pthread_mutex_init(&gameLock,NULL);
+    pthread_mutexattr_t attr;
+    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&gameLock,&attr);
+    /* The live world lives in data/ (not tracked by git, so `git pull`
+     * never fights with it). Anything missing is copied from seed/. */
+    seedMissingFiles("seed", "data");
+    makeDirs("data/map");
+    makeDirs("data/player");
+    tileLib_init();
+    npcLib_init();
     for (int i = 0; i < MAX_PLAYERS; i++)
         g->players[i] = NULL;
     for (int i = 0; i < MAX_NPCS; i++)
@@ -253,91 +270,124 @@ void removePlayerFromMapSection(Game* g, Player* p, int oldSec, int sendCurPos) 
     free(playersInSection);
 }
 
-void saveMapdata(int section, char* data) {
-    //printf("saving data for player %s\n",p->playerName);
-    char * filePath = malloc(64);
-    snprintf(filePath,64,"data/map/%d.txt",section);
-    FILE * fp;
-    fp = fopen(filePath,"w");
-    if (fp == NULL) {
-        perror("saveMapdata");
-        free(filePath);
-        return;
+/* ---------------- placed NPCs (data/npc/spawn.txt) ----------------
+ * One line per NPC:  <type> <x> <y> <z> <key> <placed by>
+ * Older lines only have the first four numbers; they get keys on load. */
+
+#define SPAWN_FILE "data/npc/spawn.txt"
+
+void saveSpawns(Game* g) {
+    size_t cap = 256 + (size_t)MAX_NPCS * 64;
+    char* out = malloc(cap);
+    size_t len = snprintf(out, cap, "# <npc type> <x> <y> <z> <key> <placed by>\n");
+    for (int i = 0; i < *(g->nextNPCId); i++) {
+        Npc* n = g->npcs[i];
+        if (n == NULL)
+            continue;
+        len += snprintf(out + len, cap - len, "%d %d %d %d %d %s\n",
+                        *(n->npcID), npcX(n), npcY(n), npcZ(n), n->spawnKey, n->spawner);
     }
-    //save player info
-    for (int i=0; i<strlen(data); i++) {
-    //    fprintf(fp,"%d",*(data+i));
-        if (i!=0 && i%42==0)
-            fprintf(fp,"\n%c",*(data+i));
-        else if (i%3==0 && i!=0)
-            fprintf(fp," %c",*(data+i));
-        else
-            fprintf(fp,"%c",*(data+i));
+    writeFileAtomic(SPAWN_FILE, out);
+    free(out);
+}
+
+static int nextSpawnKey(Game* g) {
+    int key = 1;
+    for (int i = 0; i < *(g->nextNPCId); i++) {
+        if (g->npcs[i] != NULL && g->npcs[i]->spawnKey >= key)
+            key = g->npcs[i]->spawnKey + 1;
     }
-    //end save player info
-    fclose(fp);
-    free(filePath);
-    printf("done writing map\n");
-    //sendPlayerDataToClient(p);
+    return key;
 }
 
 void autospawnNPCs(Game* g) {
-    char * filePath = "data/npc/spawn.txt";
-    if( access( filePath, F_OK ) != -1 ) { //file exists so read from it
-        FILE *fp;
-        char line[256];
-        if ((fp = fopen(filePath,"r"))!=NULL) {
-            int i=0;
-            int lineNum = 0;
-            while (fgets(line, sizeof(line), fp)) { //process lines
-                char *token;
-                token=strtok(line," ");
-                int t=0;
-                int x=-1;
-                int y=-1;
-                int z=-1;
-                int spawnID=-1;
-                while( token != NULL ) { //process tokens within line
-                    if (t==0) {
-                        spawnID = strtol(token,NULL,10);
-                    }
-                    else if (t==1) {
-                        x = strtol(token,NULL,10);
-                    }
-                    else if (t==2) {
-                        y = strtol(token,NULL,10);
-                    }
-                    else if (t==3) {
-                        z = strtol(token,NULL,10);
-                        spawnNPC(g,spawnID,x,y,z);
-                    }
-                    token = strtok(NULL, " ");
-                    t++;
-                }
-                lineNum++;
-                //printf("\n");
-                i++;
-            }
-        }
-        fclose(fp);
-    }
-    else {
+    FILE* fp = fopen(SPAWN_FILE, "r");
+    if (fp == NULL) {
         printf("[NPC] Autospawn file not found.\n");
-    }
-}
-
-void spawnNPC(Game* g, int id, int x, int y, int z) {
-    printf("calling spawnNPC...\n");
-    int sid = *(g->nextNPCId);
-    if (sid>=MAX_NPCS) {
-        printf("[NPC] Max number of NPCs spawned.");
         return;
     }
-    g->npcs[sid] = newNPC();
-    initNPCFromFile(g->npcs[sid],id);
-    setNPCCoords(g->npcs[sid],x,y,z);
-    *(g->nextNPCId) = *(g->nextNPCId)+1;
-    *(g->npcs[sid]->serverID)=sid;
+    char line[256];
+    int needKeys = 0;
+    while (fgets(line, sizeof(line), fp)) {
+        if (line[0] < '0' || line[0] > '9')
+            continue;                                   /* comments, EOF */
+        int type, x, y, z, key = -1;
+        char who[32] = "-";
+        int got = sscanf(line, "%d %d %d %d %d %31s", &type, &x, &y, &z, &key, who);
+        if (got < 4)
+            continue;
+        if (got < 5 || key <= 0) {
+            key = -1;
+            needKeys = 1;
+        }
+        int slot = spawnNPC(g, type, x, y, z, key, who);
+        if (slot >= 0 && key < 0)
+            g->npcs[slot]->spawnKey = -1;
+    }
+    fclose(fp);
+    for (int i = 0; i < *(g->nextNPCId); i++) {   /* give older lines keys, in order */
+        if (g->npcs[i] != NULL && g->npcs[i]->spawnKey < 0)
+            g->npcs[i]->spawnKey = nextSpawnKey(g);
+    }
+    if (needKeys)
+        saveSpawns(g);
+    for (int i = 0; i < *(g->nextNPCId); i++) {
+        Npc* n = g->npcs[i];
+        if (n != NULL) {
+            char d[DIALOGUE_MAX_LEN + 1];
+            n->hasDialogue = dialogue_load(n->spawnKey, d, sizeof(d)) == 0;
+        }
+    }
+    printf("[NPC] %d NPCs placed in the world\n", *(g->numNPCs));
+}
+
+/* Places an NPC. key <= 0 picks a new key. Returns the slot, or -1. */
+int spawnNPC(Game* g, int id, int x, int y, int z, int key, const char* spawner) {
+    if (npcLib_get(id) == NULL) {
+        printf("[NPC] can't spawn unknown type %d\n", id);
+        return -1;
+    }
+    int sid = -1;
+    for (int i = 0; i < MAX_NPCS; i++) {
+        if (g->npcs[i] == NULL) {
+            sid = i;
+            break;
+        }
+    }
+    if (sid < 0) {
+        printf("[NPC] Max number of NPCs spawned.\n");
+        return -1;
+    }
+    Npc* n = newNPC();
+    initNPCFromFile(n, id);
+    setNPCCoords(n, x, y, z);
+    *(n->serverID) = sid;
+    n->spawnKey = key > 0 ? key : nextSpawnKey(g);
+    snprintf(n->spawner, sizeof(n->spawner), "%s", spawner && *spawner ? spawner : "-");
+    g->npcs[sid] = n;
+    if (sid >= *(g->nextNPCId))
+        *(g->nextNPCId) = sid + 1;
+    *(g->numNPCs) = *(g->numNPCs) + 1;
+    return sid;
+}
+
+void despawnNPC(Game* g, int slot) {
+    if (slot < 0 || slot >= MAX_NPCS || g->npcs[slot] == NULL)
+        return;
+    deleteNPC(g->npcs[slot]);
+    g->npcs[slot] = NULL;
+    *(g->numNPCs) = *(g->numNPCs) - 1;
+}
+
+Npc* findNpcByKey(Game* g, int key, int* slotOut) {
+    for (int i = 0; i < *(g->nextNPCId); i++) {
+        if (g->npcs[i] != NULL && g->npcs[i]->spawnKey == key) {
+            if (slotOut)
+                *slotOut = i;
+            return g->npcs[i];
+        }
+    }
+    return NULL;
 }
 
 void * runGame(void * arg) {

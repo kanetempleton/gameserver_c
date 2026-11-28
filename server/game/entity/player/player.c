@@ -30,6 +30,8 @@ void initPlayer(Player * p, char* name, int fd, int id) {
     *(p->loggedIn) = 1;
     *(p->inMap) = -1;
     snprintf(p->playerName,13,"%s",name);
+    p->lastCreateAt = p->lastSaveAt = p->lastSpawnAt = -1000;
+    p->lastWorldMapAt = p->lastTravelAt = -1000;
     /*for (int i=0; i<strlen(name); i++) {
         *(p->playerName+i)=name[i];
     }*/

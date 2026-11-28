@@ -1,6 +1,7 @@
 #include "Entity.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 Entity* newEntity() {
     return (Entity*)malloc(sizeof(Entity));
@@ -36,6 +37,7 @@ void deleteEntity(Entity* e) {
     free(e->homeY);
     free(e->homeZ);
     free(e->walkable);
+    free(e->name);
 }
 
 /* setEntityCoordinates(e,x,y):
@@ -49,5 +51,5 @@ void setEntityCoordinates(Entity* e, int x, int y, int z) {
 }
 
 void setEntityName(Entity* e, char* nom) {
-    strcpy(e->name,nom);
+    snprintf(e->name,50,"%s",nom);
 }

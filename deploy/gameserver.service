@@ -15,10 +15,13 @@ After=network.target
 [Service]
 User=admin
 WorkingDirectory=/home/admin/gameserver_c/server
+# the live world lives in server/data (untracked; seeded from server/seed)
+ExecStartPre=+/usr/bin/install -d -o admin -g admin /home/admin/gameserver_c/server/data
 ExecStart=/home/admin/gameserver_c/server/main
 Environment=GAME_BIND=127.0.0.1
 Environment=GAME_PORT=10000
-# usernames allowed to use the in-game map editor (comma separated)
+# admins (comma separated) can edit any chunk and manage any NPC; everyone
+# else can build on blank chunks and edit the chunks they built
 Environment=GAME_ADMINS=kane
 Restart=always
 RestartSec=2

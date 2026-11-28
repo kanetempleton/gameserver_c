@@ -32,9 +32,9 @@ void registerPlayerWithID(Player * p, Server* s, int fd) {
 
 void sendPlayerCoordinatesToClient(Game* g, Player * p) {
     fetchPlayersInMapSection(g,p);
-    char* sendinfotxt = malloc(sizeof(char)*(10+strlen(SEND_PLAYER_COORDS)+strlen(SPLIT)*2));
-    char xbuf[4];
-    char ybuf[4];
+    char* sendinfotxt = malloc(sizeof(char)*(64+strlen(SEND_PLAYER_COORDS)+strlen(SPLIT)*2));
+    char xbuf[16];
+    char ybuf[16];
     sprintf(xbuf,"%d",*(p->absX));
     sprintf(ybuf,"%d",*(p->absY));
     strcpy(sendinfotxt,SEND_PLAYER_COORDS);
@@ -48,9 +48,9 @@ void sendPlayerCoordinatesToClient(Game* g, Player * p) {
 
 void sendPlayerDataToClient(Game* g, Player* p) {
     fetchPlayersInMapSection(g,p);
-    char* sendinfotxt = malloc(sizeof(char)*(10+strlen(SEND_PLAYER_DATA)+strlen(SPLIT)*2));
-    char xbuf[4];
-    char ybuf[4];
+    char* sendinfotxt = malloc(sizeof(char)*(64+strlen(SEND_PLAYER_DATA)+strlen(SPLIT)*2));
+    char xbuf[16];
+    char ybuf[16];
     sprintf(xbuf,"%d",*(p->absX));
     sprintf(ybuf,"%d",*(p->absY));
     strcpy(sendinfotxt,SEND_PLAYER_DATA);
@@ -75,9 +75,9 @@ void sendLogoutSignalToPlayer(Player* p) {
 }
 
 void broadcastPlayerPresence(Player* p, int oldx, int oldy) {
-    char* sendinfotxt = malloc(sizeof(char)*(20+strlen(SHOW_PLAYER)+strlen(SPLIT)*4));
-    char xbuf[4];
-    char ybuf[4];
+    char* sendinfotxt = malloc(sizeof(char)*(80+strlen(SHOW_PLAYER)+strlen(SPLIT)*4));
+    char xbuf[16];
+    char ybuf[16];
     sprintf(xbuf,"%d",*(p->absX));
     sprintf(ybuf,"%d",*(p->absY));
     strcpy(sendinfotxt,SHOW_PLAYER);
@@ -96,9 +96,9 @@ void broadcastPlayerPresence(Player* p, int oldx, int oldy) {
 }
 
 void sendPlayerPresenceTo(Player* pOf, Player* pTo, int oldx, int oldy) {
-    char* sendinfotxt = malloc(sizeof(char)*(25+strlen(SHOW_PLAYER)+strlen(SPLIT)*5));
-    char xbuf[4];
-    char ybuf[4];
+    char* sendinfotxt = malloc(sizeof(char)*(80+strlen(SHOW_PLAYER)+strlen(SPLIT)*5));
+    char xbuf[16];
+    char ybuf[16];
     sprintf(xbuf,"%d",*(pOf->playerId));
     sprintf(ybuf,"%d",*(pOf->absY));
     strcpy(sendinfotxt,SHOW_PLAYER);
@@ -116,7 +116,6 @@ void sendPlayerPresenceTo(Player* pOf, Player* pTo, int oldx, int oldy) {
     strcat(sendinfotxt,SPLIT);
     strcat(sendinfotxt,ybuf);
     //messageToAll(sendinfotxt,*(p->playerFd));
-    printf("TRYING TO SEND THE PLAYER' PRESENCE %d %d\ns",*(pOf->playerId),*(pTo->playerFd));
     messageToClient(*(pTo->playerFd),sendinfotxt);
     free(sendinfotxt);
 }
@@ -124,8 +123,8 @@ void sendPlayerPresenceTo(Player* pOf, Player* pTo, int oldx, int oldy) {
 void sendMapToPlayer(Game* g, Player* p, int mapNum, char* data) {
     //fetchPlayersInMapSection(g,p);
     char* sendinfotxt = malloc(sizeof(char)*(strlen(data)+3+strlen(SEND_PLAYER_MAP)+strlen(SPLIT)*2));
-    char mapNumBuf[2];
-    //char ybuf[4];
+    char mapNumBuf[16];
+    //char ybuf[16];
     sprintf(mapNumBuf,"%d",mapNum);
     //sprintf(ybuf,"%d",*(p->absY));
     strcpy(sendinfotxt,SEND_PLAYER_MAP);
@@ -140,10 +139,10 @@ void sendMapToPlayer(Game* g, Player* p, int mapNum, char* data) {
 }
 
 void sendPlayerExitTo(Player* pTo, int idOf, int fromX, int fromY) {
-    char* sendinfotxt = malloc(sizeof(char)*(20+strlen(HIDE_PLAYER)+strlen(SPLIT)*3));
-    char xbuf[4];
-    char ybuf[4];
-    char idbuf[4];
+    char* sendinfotxt = malloc(sizeof(char)*(80+strlen(HIDE_PLAYER)+strlen(SPLIT)*3));
+    char xbuf[16];
+    char ybuf[16];
+    char idbuf[16];
     sprintf(xbuf,"%d",fromX);
     sprintf(ybuf,"%d",fromY);
     sprintf(idbuf,"%d",idOf);
@@ -155,7 +154,6 @@ void sendPlayerExitTo(Player* pTo, int idOf, int fromX, int fromY) {
     strcat(sendinfotxt,SPLIT);
     strcat(sendinfotxt,ybuf);
     //messageToAll(sendinfotxt,*(p->playerFd));
-    printf("TRYING TO SEND THE PLAYER' EXIT %d %d\n",idOf,*(pTo->playerId));
     messageToClient(*(pTo->playerFd),sendinfotxt);
     free(sendinfotxt);
 }
@@ -166,7 +164,6 @@ void sendInfoMessage(Player* p, char* msg) {
     strcat(sendinfotxt,SPLIT);
     strcat(sendinfotxt,msg);
     //messageToAll(sendinfotxt,*(p->playerFd));
-    //printf("TRYING TO SEND THE PLAYER' EXIT %d %d\n",idOf,*(pTo->playerId));
     messageToClient(*(p->playerFd),sendinfotxt);
     free(sendinfotxt);
 }

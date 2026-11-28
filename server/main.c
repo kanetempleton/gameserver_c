@@ -15,6 +15,7 @@ int main(int argc, char* argv[]) {
     pthread_t p,p2;
     signal(SIGPIPE, SIG_IGN);            //a client vanishing mid-send must not kill the server
     setvbuf(stdout, NULL, _IOLBF, 0);    //line-buffered logs (shows up promptly in journalctl)
+    mkdir("data", 0755);
     mkdir("data/login", 0700);           //account files live here; created on first run
     Server*  mainServer = newServer();
     CMD * cmd = newCMD();

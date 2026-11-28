@@ -11,6 +11,12 @@ typedef struct {
     int * lastY;
     int * inMap;
     int * loggedIn;
+    /* flood protection for the builder actions (seconds, monotonic clock) */
+    double lastCreateAt;
+    double lastSaveAt;
+    double lastSpawnAt;
+    double lastWorldMapAt;
+    double lastTravelAt;
 } Player;
 Player * newPlayer();
 void initPlayer(Player * p, char* name, int fd, int id);

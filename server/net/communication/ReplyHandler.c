@@ -8,6 +8,8 @@
 #include <math.h>
 #include "../../game/map/MapData.h"
 #include "../../game/game.h"
+#include "../../util/text.h"
+#include "BuildHandler.h"
 
 /* ------------------------------------------------------------------------
  * Security notes (the server is reachable from the internet via the
@@ -17,26 +19,14 @@
  *    move, chat or log out as someone else.
  *  - Every string from the network is length-checked before it is copied.
  *  - Moves must be to an adjacent tile inside the world.
- *  - Map editing (the in-game map builder) is limited to the usernames listed
- *    in the GAME_ADMINS environment variable, e.g. GAME_ADMINS=kane
+ *  - Building (map edits, tiles, NPCs) is handled in BuildHandler.c: anyone
+ *    can build on blank chunks; built chunks are limited to the player who
+ *    built them and the admins in GAME_ADMINS (e.g. GAME_ADMINS=kane).
  * ---------------------------------------------------------------------- */
 
 #define WORLD_MAX_COORD 100000
 #define MAP_DATA_LEN (MAP_WIDTH * MAP_HEIGHT * 3)
 #define CHAT_MAX_LEN 200
-
-static int isAdmin(const char* name) {
-    const char* admins = getenv("GAME_ADMINS");
-    if (admins == NULL || *admins == '\0')
-        return 0;
-    char list[256];
-    snprintf(list, sizeof(list), "%s", admins);
-    for (char* tok = strtok(list, ", "); tok != NULL; tok = strtok(NULL, ", ")) {
-        if (strcmp(tok, name) == 0)
-            return 1;
-    }
-    return 0;
-}
 
 static Player* playerOnline(const char* name) {
     for (int i = 0; i < *(mainGame->nextPlayerId) && i < MAX_PLAYERS; i++) {
@@ -56,11 +46,10 @@ static int freePlayerSlot(void) {
 }
 
 char* getReply(Server* s, int from, char* rcv) {
-    /* Split the packet into its words first (isAdmin() also uses strtok). */
-    char* words[8];
-    int n = 0;
-    for (char* tok = strtok(rcv, SPLIT); tok != NULL && n < 8; tok = strtok(NULL, SPLIT))
-        words[n++] = tok;
+    /* Split on the exact ";+;" separator (strtok would also split on a lone
+     * ';' or '+', which breaks chat and dialogue). */
+    char* words[12];
+    int n = splitExact(rcv, SPLIT, words, 12);
 
     if (n < 3 || strcmp(words[0], CLIENT_SIGNATURE) != 0) {
         printf("invalid packet. kicking\n");
@@ -106,6 +95,7 @@ char* getReply(Server* s, int from, char* rcv) {
     if (strcmp(action, PLAYER_INFO_REQUEST) == 0) {
         loadPlayerInfo(me);
         sendPlayerDataToClient(mainGame, me);
+        sendLoginNotice(me);
     }
     else if (strcmp(action, PLAYER_LOGOUT_REQUEST) == 0) {
         sendLogoutSignalToPlayer(me);
@@ -116,13 +106,9 @@ char* getReply(Server* s, int from, char* rcv) {
         char mapStringSend[MAP_DATA_LEN + 3];
         getMapStringForChunk(sec, mapStringSend);
         sendMapToPlayer(mainGame, me, 5, mapStringSend);
+        sendChunkStatus(me);
         fetchPlayersInMapSection(mainGame, me);
-        for (int i = 0; i < *(mainGame->nextNPCId); i++) { //TODO: change this to hashing
-            if (mainGame->npcs[i] != NULL) {
-                int sec2 = computeMapDataSection(npcX(mainGame->npcs[i]), npcY(mainGame->npcs[i]));
-                actionToPlayersInMapSection(mainGame, sec2, alertPlayerOfNpc, NULL, mainGame->npcs[i]);
-            }
-        }
+        sendNpcsInSection(me);                     /* only this chunk's NPCs, only to this player */
     }
     else if (strcmp(action, PLAYER_MOVEMENT_REQUEST) == 0) {
         if (n < 5)
@@ -147,23 +133,13 @@ char* getReply(Server* s, int from, char* rcv) {
         }
     }
     else if (strcmp(action, SEND_PUBLIC_CHAT) == 0) {
-        if (n < 4 || strlen(words[3]) > CHAT_MAX_LEN)
+        if (n < 4 || strlen(words[3]) == 0 || strlen(words[3]) > CHAT_MAX_LEN)
             return "";
         int sec = computeMapDataSection(*(me->absX), *(me->absY));
         actionToPlayersInMapSection(mainGame, sec, sendPublicChatOfPlayerTo, me, words[3]);
     }
-    else if (strcmp(action, SEND_MAP_EDIT) == 0) {
-        if (n < 5)
-            return "";
-        if (!isAdmin(me->playerName)) {
-            printf("map edit refused for %s (not in GAME_ADMINS)\n", me->playerName);
-            return "";
-        }
-        int section = (int)strtol(words[3], NULL, 10);
-        if (section <= 0 || strlen(words[4]) != MAP_DATA_LEN)
-            return "";
-        saveMapdata(section, words[4]);
-        printf("%s saved map file for %d\n", me->playerName, section);
+    else {
+        handleBuildAction(me, action, words, n);
     }
     return "";
 }

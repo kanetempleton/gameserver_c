@@ -1,5 +1,8 @@
-# player accounts (password hashes) are created at runtime; never commit them
-server/data/login/
-# local build output
+# The live world (maps, accounts, player-made tiles and NPCs) is written by
+# the running server. It starts as a copy of server/seed/ and is never
+# committed, so `git pull` on the server never conflicts with it.
+server/data/
+
+# build output
 server/main
 server/**/*.o

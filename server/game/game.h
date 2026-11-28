@@ -38,12 +38,16 @@ Player * getPlayer(Game* g, int plid); //probably just gonna use this one
 int fetchID(Game* g);
 void logoutPlayer(Game* g, Player* p);
 int computeMapDataSection(int x, int y);
-void saveMapdata(int section, char* data);
+void lockGame(void);
+void unlockGame(void);
 void actionToPlayersInMapSection(Game* g, int sec, void (*v)(), Player* plrArg, void* arg);
 
 
 //NPC methods
-void spawnNPC(Game* g, int id, int x, int y, int z);
+int spawnNPC(Game* g, int id, int x, int y, int z, int key, const char* spawner);
+void despawnNPC(Game* g, int slot);
+Npc* findNpcByKey(Game* g, int key, int* slotOut);
+void saveSpawns(Game* g);
 
 /* autospawnNPCs():
     spawns all NPCs that should be present when the server is started

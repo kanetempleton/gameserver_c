@@ -1,34 +1,89 @@
-# c_server
-game server written in C
+# Multiplayer C Game: Server
 
+**▶ Play it in your browser: [kanetempleton.com/play](https://kanetempleton.com/play)**
 
-to run:
+This is the game server for a small 2D multiplayer game I wrote from scratch in C in 2019. It has no engine and no networking library, just sockets, `select()` and text files. In 2026 I brought it back online and turned it into a free-for-all world builder. Everything in the world is made by the people who play it: the map, the tiles it's drawn with, and the NPCs and what they say.
 
-open terminal/command prompt
+The client (SDL2, compiled to WebAssembly for the browser) is in [gameclient_c](https://github.com/kanetempleton/gameclient_c).
 
-1. cd to this directory (ex: "cd user/desktop/server")
-2. type "./compile.sh" (or copy and paste the entire file into the terminal window)
-3. type "./main" to run the server
+![Screenshots: talking to an NPC, the map editor, the pixel art editor and the world map](docs/screenshots.png)
 
-* server must be online before the client can run, so run this program first!
-* note that if using a windows computer, you may need to change all forward slashes '/' to back slashes '\' in compile.sh
+## What the game does
 
+- **Multiplayer world.** You walk around a tile map with the arrow keys, see other players, and chat with the players in the same area.
+- **Building is open to everyone.**
+  - Any player can open the map editor and build on a **blank** chunk.
+  - A chunk that's already built can only be changed by the player who built it and by admins.
+- **Player-made tiles.** An in-game pixel art editor makes 32×32 tiles. Each tile gets a name and a choice of whether players can walk on it. It's added to a shared library that everyone can paint with.
+- **Player-made NPCs.** You draw a character, set its name, level and hitpoints, place it on the map, and write its dialogue in a guided editor. Dialogue can have pages, and the player picks between replies.
+- **World map.** A map of every chunk that's been built, drawn from the real map data. Click any chunk to travel there.
+- **Accounts.** Passwords are stored as salted PBKDF2-SHA256 hashes, so nobody can read them.
 
-## Running it on a server (2026 update)
+## How it works
 
-The server now plays nicely on a small Linux box behind a website:
+```
+browser (WebAssembly client)
+   │  WebSocket
+   ▼
+kanetempleton.com (Go)  ──  /game/ws relay: origin check, per-IP limits, flood protection
+   │  TCP 127.0.0.1:10000
+   ▼
+this server (C)  ──  data/  (plain text files)
+```
 
-- It listens on `127.0.0.1:10000` by default, so it's not reachable from the
-  internet directly. Browsers connect through the website's WebSocket relay.
-  Override with `GAME_BIND` / `GAME_PORT`.
-- Passwords in `data/login/<name>.txt` are stored as PBKDF2-SHA256 hashes.
-  Old plaintext accounts are upgraded automatically the next time they log in.
-- `GAME_ADMINS=kane` (comma separated) lists who may use the in-game map
-  editor. Nobody can by default.
-- Every message ends with a `\0`, in both directions.
-- The network, game and console loops sleep instead of spinning a CPU core.
+- **One process, three threads:**
+  - a network loop (`select()` over up to 30 clients)
+  - a game loop running at 20 ticks a second
+  - a console that reads commands from stdin
 
-Build and run:
+  Game state is protected by a single recursive lock.
+- **The protocol is text.** Each message is a list of fields joined by `;+;` and ends with a `\0` byte. Client messages start with a signature and the client's id. The server ignores that id: every action applies to the player logged in on that connection.
+- **The world is split into chunks** of 14×12 tiles. Each chunk is a file of base-36 tile codes (`00a` = tile 10 = grass). Chunks are cached in memory, so walking doesn't touch the disk.
+- **Everything is validated** on the way in:
+  - lengths and character sets
+  - single-step movement into walkable tiles only
+  - tile codes must exist in the library
+  - map edits only for the chunk you're standing in
+  - rate limits on creating, saving and travelling
+
+### Protocol (builder messages)
+
+| Code | Direction | Meaning |
+|------|-----------|---------|
+| `541` | client → server | save the chunk you're in (504 characters of tile codes) |
+| `542` / `544` | client → server | create a tile / an NPC type (name, settings, 1024-character pixel art) |
+| `543` / `545` | client → server | fetch tile / NPC art (up to 9 ids per request) |
+| `546` / `547` / `551` | client → server | place an NPC / remove it / change its dialogue |
+| `548` | client → server | talk to an NPC |
+| `549` / `550` | client → server | fetch the world map / travel to a chunk |
+| `552` | client → server | fetch the tile and NPC libraries |
+| `530` / `531` / `532` | server → client | NPC here / NPC gone / NPC dialogue |
+| `560`–`566` | server → client | tile catalog, tile art, chunk status (who may edit), results, NPC catalog, NPC art, world map |
+
+The older messages (login, movement, chat, map loading) are listed in `server/net/communication/Codes.h`.
+
+### Data
+
+The live world lives in `server/data/`. It isn't tracked by git, so `git pull` never conflicts with what players have built. On startup, anything missing is copied from `server/seed/` (the original 2019 world).
+
+```
+data/login/<name>.txt         account (PBKDF2 hash)
+data/player/<name>.txt        position
+data/map/<section>.txt        a chunk: 12 rows of 14 tile codes
+data/map/<section>.meta       who built it
+data/tiles/tiles.txt          tile library: id, walkable, creator, name
+data/tiles/art/<id>.txt       32x32 pixel art for player-made tiles
+data/npc/npcdata.txt          NPC types
+data/npc/art/<id>.txt         pixel art for player-made NPCs
+data/npc/spawn.txt            NPCs placed in the world
+data/npc/dialogue/<key>.txt   what each placed NPC says
+```
+
+The pixel art format is 1024 characters, one per pixel, each naming a colour in a shared 64-colour palette (`0` = transparent).
+
+## Build and run
+
+You need `gcc` (Linux or macOS).
 
 ```
 cd server
@@ -36,4 +91,41 @@ cd server
 ./main
 ```
 
-As a service: see `deploy/gameserver.service`.
+Settings are environment variables:
+
+| Variable | Default | |
+|----------|---------|--|
+| `GAME_BIND` | `127.0.0.1` | address to listen on |
+| `GAME_PORT` | `10000` | port |
+| `GAME_ADMINS` | *(none)* | comma-separated usernames who can edit any chunk and manage any NPC |
+
+To try it locally, build the [client](https://github.com/kanetempleton/gameclient_c) and run it next to the server.
+
+### Running it for real
+
+`deploy/gameserver.service` is a sandboxed systemd unit:
+
+- it writes only to `data/`
+- it can only make local network connections
+- memory and CPU are capped
+
+```
+sudo cp deploy/gameserver.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now gameserver
+```
+
+To update: `git pull && (cd server && ./compile.sh) && sudo systemctl restart gameserver`.
+
+## History
+
+I started this in May 2019 to get good at C by building a multiplayer game with nothing but the standard library and sockets. The development blog is on [kanetempleton.com/gamedevc](https://kanetempleton.com/gamedevc).
+
+The 2026 revival kept the original code and design, with these changes:
+
+- **Hosting:** got it running behind a website.
+- **Security:**
+  - hashed passwords
+  - stopped trusting client-sent player ids
+  - fixed a path traversal and several buffer overflows
+- **Performance:** fixed CPU spins.
+- **Gameplay:** added the builder features above.

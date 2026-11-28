@@ -1,37 +1,9 @@
 #!/bin/bash
-
-cd net
-cd communication
-gcc -c *.c
-cd ..
-gcc -c *.c
-cd io
-gcc -c *.c
-cd ..
-cd ..
-
-cd game
-cd login
-gcc -c *.c
-cd ..
-cd map
-gcc -c *.c
-cd ..
-cd entity
-gcc -c *.c
-cd npc
-gcc -c *.c
-cd ..
-cd player
-gcc -c *.c
-cd .. 
-cd ..
-gcc -c *.c
-cd ..
-
-cd util
-gcc -c *.c
-cd ..
-
-gcc -c *.c
-gcc -pthread -o main *.c net/*.c net/io/*.c net/communication/*.c game/*.c game/login/*.c game/entity/player/*.c game/entity/npc/*.c game/entity/*.c game/map/*.c util/*.c -lm
+# Builds the game server: ./compile.sh  ->  ./main
+# Needs gcc (Debian/Ubuntu: sudo apt-get install build-essential).
+set -e
+cd "$(dirname "$0")"
+SOURCES=$(find . -name '*.c' -not -path './test/*' | sort)
+gcc -O2 -Wall -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-function \
+    -pthread -o main $SOURCES -lm
+echo "built ./main"

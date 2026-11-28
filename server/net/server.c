@@ -14,6 +14,7 @@
 #include "communication/ReplyHandler.h"
 #include "../game/game.h"
 #include "communication/Codes.h"
+#include "../util/text.h"
 #include <pthread.h>
 
 pthread_mutex_t serverLock;
@@ -60,7 +61,7 @@ void messageToClient(int id, char * m) {
     sendTextTo = id;
     if (send(id, m, strlen(m) + 1, MSG_NOSIGNAL) < 0)
         perror("send");
-    printf("sent <%s>\n",m);
+    printf("sent <%s>\n",logSnippet(m));
     pthread_mutex_unlock(&serverLock);
 }
 
@@ -98,11 +99,13 @@ typedef struct {
 static ClientConn clients[MAX_CLIENTS];
 
 static void dropClient(ClientConn* c) {
+    lockGame();
     Player* ppp = getPlayer_fd(mainGame, c->fd);
     if (ppp != NULL) {
         printf("player was %s with id %d\n", ppp->playerName, *ppp->playerId);
         removePlayer(mainGame, *ppp->playerId);
     }
+    unlockGame();
     close(c->fd);
     c->fd = 0;
     c->len = 0;
@@ -119,8 +122,10 @@ static int processClientBuffer(Server* me, ClientConn* c) {
         start = i + 1;
         if (*msg == '\0')
             continue;                       /* padding / empty message */
-        printf("<newmsg>%s</newmsg>\n", msg);
+        printf("<newmsg>%s</newmsg>\n", logSnippet(msg));
+        lockGame();
         char* repl = getReply(me, c->fd, msg);
+        unlockGame();
         if (strcmp(repl, BAD_PACKET) == 0) {
             printf("bad packet from fd %d, removing client\n", c->fd);
             return -1;

@@ -12,6 +12,9 @@ typedef struct {
     int* maxHealth;
     int* options[NUM_NPC_CLICK_OPTIONS];
     int* powerLevel;
+    int spawnKey;          /* stable id of this placed NPC (spawn.txt, dialogue/<key>.txt) */
+    char spawner[13];      /* who placed it ("-" for the original world) */
+    int hasDialogue;
 } Npc;
 
 Npc* newNPC();
@@ -23,7 +26,7 @@ void deleteNPC(Npc* n);
     initializes an NPC's stats using data loaded from a text file
     NPC data is stored in data/npc/stats.txt
 */
-void initNPCFromFile(Npc* n, int id);
+int initNPCFromFile(Npc* n, int id);   /* 0 if the NPC type doesn't exist */
 
 
 /* setNPCCoords(n,x,y,z);

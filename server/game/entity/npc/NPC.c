@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include "../../world/NpcLib.h"
 
 /*typedef struct {
     Entity* entity;
@@ -34,138 +35,40 @@ void initNPC(Npc* n, int id, int x, int y,int z, int hp, char* name) {
     *(n->maxHealth)=hp;
     *(n->npcID) = id;
     *(n->serverID) = -1;
+    n->spawnKey = -1;
+    strcpy(n->spawner, "-");
+    n->hasDialogue = 0;
 }
 void deleteNPC(Npc* n) {
     deleteEntity(n->entity);
+    free(n->entity);
     free(n->curHealth);
     free(n->maxHealth);
     free(n->npcID);
     free(n->serverID);
+    free(n->powerLevel);
+    for (int i = 0; i < NUM_NPC_CLICK_OPTIONS; i++)
+        free(n->options[i]);
+    free(n);
 }
 
-/* initNPCFromFile(n):
-    @param n: the NPC to initialize
-    initializes an NPC's stats using data loaded from a text file
-    NPC data is stored in data/npc/npcdata.txt
+/* initNPCFromFile(n,id):
+    initializes an NPC using its type from the NPC library
+    (data/npc/npcdata.txt, loaded once at startup by npcLib_init)
 */
-void initNPCFromFile(Npc* n, int id) {
-    char * filePath = "data/npc/npcdata.txt";
-    if( access( filePath, F_OK ) != -1 ) { //file exists so read from it
-        FILE *fp;
-        char line[256];
-        //initAccount(me,fileName,0,0); //allocate memory
-        if ((fp = fopen(filePath,"r"))!=NULL) {
-            int i=0;
-            int lineNum = 0;
-            int found = 0;
-            while (fgets(line, sizeof(line), fp)) { //processing line by line
-                char *token;
-                token=strtok(line," ");
-                int t=0;
-                int j=0;
-                int ignore = 0;
-                int datID = 0;
-                int hpset=0;
-                int hpsetTo = 0;
-                int nameset = 0;
-                char* nameSetTo = calloc(256,1); //room for long names from npcdata.txt
-                int optionSet=0;
-                int optionTo[NUM_NPC_CLICK_OPTIONS];
-                int levelSet=0;
-                int levelSetTo=0;
-                for (int i=0; i<NUM_NPC_CLICK_OPTIONS; i++) {
-                    optionTo[i]=0;
-                }
-                if (strcmp(token,"#")==0) { //comments
-                    ignore = 1;
-                }
-                else if (strcmp(token,"EOF")==0) {
-                    return;
-                } else {
-                    datID = strtol(token,NULL,10);
-                    if (datID==id) {
-                        found=1;
-                    } else {
-                        found=0;
-                    }
-                }
-                while( token != NULL ) { //processing tokens in a line
-                    if (ignore) {
-                        token = strtok(NULL, " ");
-                        t++;
-                    } else { //processing words in non-comment lines
-                        if (found) {
-                            if (strcmp(token,"hp")==0) {
-                                hpset=1;
-                            }
-                            else if (strcmp(token,"n")==0) {
-                                nameset=1;
-                                strcpy(nameSetTo,"");
-
-                            }
-                            else if (strcmp(token,"op")==0) {
-                                optionSet=1;
-                            }
-                            else if (strcmp(token,"lvl")==0) {
-                                levelSet=1;
-                            }
-                            else if (hpset) {
-                                hpsetTo = strtol(token,NULL,10);
-                                //*(n->curHealth)=hpsetTo;
-                                //*(n->maxHealth)=hpsetTo;
-                                hpset=0;
-                            }
-                            else if (nameset>0) {
-                                nameset=2;
-                                strcat(nameSetTo,token);
-                                /*printf("tsrlen %lu\n",strlen(token));
-                                for (int i=0; i<strlen(token); i++) {
-                                    *(nameSetTo+j)=*(token+i);
-                                    j++;
-                                }*/
-                            }
-                            else if (optionSet) {
-                                int to = strtol(token,NULL,10);
-                                optionTo[to]=1;
-                                optionSet=0;
-                            }
-                            else if (levelSet) {
-                                levelSetTo=strtol(token,NULL,10);
-                                levelSet=0;
-                            }
-                        }
-                        token = strtok(NULL, " ");
-                        t++;
-                        if (token!=NULL && nameset==2 && found) {
-                            strcat(nameSetTo," ");
-                            //*(nameSetTo+j)=' ';
-                            //j++;
-                        }
-                        else if (token==NULL && nameset==2 && found) {
-                            char* newname = calloc(50,1); //zeroed, so the copy below starts at the beginning
-                            int nameLen = (int)strlen(nameSetTo)-1; //drop the trailing newline
-                            if (nameLen < 0) nameLen = 0;
-                            if (nameLen > 49) nameLen = 49;
-                            memcpy(newname,nameSetTo,nameLen);
-                            initNPC(n,id,0,0,0,hpsetTo,newname);
-                            for (int i=0; i<NUM_NPC_CLICK_OPTIONS; i++) {
-                                if (optionTo[i])
-                                    addNPCClickOption(n,i);
-                            }
-                            setNPCPowerLevel(n,levelSetTo);
-                        }
-                    }
-                }
-                lineNum++;
-                //printf("\n");
-                i++;
-            }
-        }
-        fclose(fp);
+int initNPCFromFile(Npc* n, int id) {
+    NpcDef* d = npcLib_get(id);
+    if (d == NULL) {
+        printf("[NPC] unknown NPC type %d\n", id);
+        return 0;
     }
-    else {
-        printf("[NPC] Data file not found.\n");
+    initNPC(n, id, 0, 0, 0, d->hp, d->name);
+    for (int i = 0; i < NUM_NPC_CLICK_OPTIONS; i++) {
+        if (d->options[i])
+            addNPCClickOption(n, i);
     }
+    setNPCPowerLevel(n, d->level);
+    return 1;
 }
 
 /* setNPCCoords(n,x,y,z);
